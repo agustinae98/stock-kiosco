@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiosco · Stock y ventas</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #fff; --text: #1d2430; --muted: #6b7280;
+    --primary: #2563eb; --primary-dark: #1d4ed8; --ok: #16a34a; --warn: #d97706; --danger: #dc2626;
+    --border: #e5e7eb; --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); font-size: 16px; }
+  header { background: var(--primary); color: #fff; padding: 12px 16px; position: sticky; top: 0; z-index: 10; }
+  header h1 { margin: 0; font-size: 1.15rem; }
+  nav { display: flex; gap: 4px; overflow-x: auto; background: #fff; border-bottom: 1px solid var(--border); position: sticky; top: 46px; z-index: 9; }
+  nav button { flex: 1; min-width: 90px; padding: 12px 8px; border: none; background: none; font-size: .95rem; color: var(--muted); border-bottom: 3px solid transparent; cursor: pointer; white-space: nowrap; }
+  nav button.active { color: var(--primary); border-bottom-color: var(--primary); font-weight: 600; }
+  .badge { background: var(--danger); color: #fff; border-radius: 999px; padding: 1px 7px; font-size: .75rem; margin-left: 4px; }
+  main { max-width: 960px; margin: 0 auto; padding: 16px; }
+  section { display: none; }
+  section.active { display: block; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin-bottom: 16px; }
+  .card h2 { margin: 0 0 12px; font-size: 1.05rem; }
+  label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 4px; }
+  input, select { width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 1rem; background: #fff; }
+  .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .btn { padding: 10px 16px; border: none; border-radius: 8px; font-size: 1rem; cursor: pointer; background: var(--primary); color: #fff; }
+  .btn:hover { background: var(--primary-dark); }
+  .btn.secondary { background: #e5e7eb; color: var(--text); }
+  .btn.danger { background: var(--danger); }
+  .btn.ok { background: var(--ok); }
+  .btn.small { padding: 6px 10px; font-size: .85rem; }
+  .row { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+  .row > * { flex: 1; min-width: 120px; }
+  .row > .btn { flex: 0 0 auto; }
+  table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  th { font-size: .8rem; color: var(--muted); text-transform: uppercase; }
+  td.num, th.num { text-align: right; }
+  .low { color: var(--danger); font-weight: 600; }
+  .muted { color: var(--muted); font-size: .85rem; }
+  .total { font-size: 1.5rem; font-weight: 700; }
+  .stats { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+  .stat { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
+  .stat .v { font-size: 1.4rem; font-weight: 700; }
+  .stat .l { color: var(--muted); font-size: .85rem; }
+  .results { border: 1px solid var(--border); border-radius: 8px; margin-top: 6px; max-height: 260px; overflow-y: auto; }
+  .results div { padding: 10px; border-bottom: 1px solid var(--border); cursor: pointer; display: flex; justify-content: space-between; gap: 8px; }
+  .results div:hover { background: #eef2ff; }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #111827; color: #fff; padding: 10px 18px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 50; }
+  .toast.show { opacity: 1; }
+  .tag { display: inline-block; font-size: .75rem; padding: 1px 7px; border-radius: 999px; background: #eef2ff; color: var(--primary); }
+  .actions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+  @media (max-width: 600px) {
+    .hide-sm { display: none; }
+    main { padding: 10px; }
+  }
+</style>
+</head>
+<body>
+<header><h1>🏪 Kiosco · Stock y ventas</h1></header>
+<nav>
+  <button data-tab="vender" class="active">Vender</button>
+  <button data-tab="productos">Productos</button>
+  <button data-tab="alertas">Stock bajo <span id="badge" class="badge" hidden>0</span></button>
+  <button data-tab="resumen">Resumen</button>
+  <button data-tab="datos">Copias</button>
+</nav>
+
+<main>
+  <!-- VENDER -->
+  <section id="vender" class="active">
+    <div class="card">
+      <h2>Nueva venta</h2>
+      <label for="buscar">Buscar producto (nombre o código)</label>
+      <input id="buscar" placeholder="Ej: coca, jamón, marlboro…" autocomplete="off">
+      <div id="resultados" class="results" hidden></div>
+      <div id="cantidadBox" hidden style="margin-top:12px">
+        <div class="row">
+          <div>
+            <label id="cantLabel" for="cantidad">Cantidad</label>
+            <input id="cantidad" type="number" min="0" step="1" inputmode="decimal">
+          </div>
+          <div id="montoBox" hidden>
+            <label for="monto">…o por importe ($)</label>
+            <input id="monto" type="number" min="0" step="1" inputmode="decimal">
+          </div>
+          <button class="btn" id="agregar">Agregar</button>
+        </div>
+        <p class="muted" id="seleccionInfo"></p>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Ticket actual</h2>
+      <table>
+        <thead><tr><th>Producto</th><th class="num">Cant.</th><th class="num">Subtotal</th><th></th></tr></thead>
+        <tbody id="carrito"></tbody>
+      </table>
+      <p id="carritoVacio" class="muted">Todavía no hay productos en esta venta.</p>
+      <div class="row" style="margin-top:12px; align-items:center">
+        <div class="total">Total: <span id="totalVenta">$0</span></div>
+        <select id="medioPago" style="flex:0 1 180px">
+          <option>Efectivo</option><option>Transferencia</option><option>Débito</option><option>Crédito</option><option>Mercado Pago</option>
+        </select>
+        <button class="btn secondary" id="cancelarVenta">Vaciar</button>
+        <button class="btn ok" id="confirmarVenta">Cobrar</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- PRODUCTOS -->
+  <section id="productos">
+    <div class="card">
+      <h2 id="formTitulo">Agregar producto</h2>
+      <form id="formProducto">
+        <input type="hidden" id="pId">
+        <div class="grid">
+          <div><label for="pNombre">Nombre *</label><input id="pNombre" required></div>
+          <div><label for="pCodigo">Código (opcional)</label><input id="pCodigo"></div>
+          <div><label for="pCategoria">Categoría</label>
+            <input id="pCategoria" list="categorias" placeholder="Bebidas, Fiambres…">
+            <datalist id="categorias"></datalist>
+          </div>
+          <div><label for="pUnidad">Se vende por</label>
+            <select id="pUnidad"><option value="u">Unidad</option><option value="kg">Peso (kg)</option></select>
+          </div>
+          <div><label for="pCosto">Costo ($) <span id="pCostoU">por unidad</span></label><input id="pCosto" type="number" min="0" step="0.01" inputmode="decimal"></div>
+          <div><label for="pPrecio">Precio venta ($) * <span id="pPrecioU">por unidad</span></label><input id="pPrecio" type="number" min="0" step="0.01" required inputmode="decimal"></div>
+          <div><label for="pStock">Stock actual <span id="pStockU">(unidades)</span></label><input id="pStock" type="number" min="0" step="1" inputmode="decimal"></div>
+          <div><label for="pMinimo">Avisar si baja de</label><input id="pMinimo" type="number" min="0" step="1" inputmode="decimal"></div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button type="submit" class="btn">Guardar</button>
+          <button type="button" class="btn secondary" id="cancelarEdicion" hidden>Cancelar edición</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="row" style="margin-bottom:12px">
+        <div><label for="filtroProd">Buscar</label><input id="filtroProd" placeholder="Filtrar por nombre, código o categoría"></div>
+      </div>
+      <table>
+        <thead><tr><th>Producto</th><th class="num">Precio</th><th class="num">Stock</th><th class="num"></th></tr></thead>
+        <tbody id="tablaProductos"></tbody>
+      </table>
+      <p id="sinProductos" class="muted">Todavía no cargaste productos.</p>
+    </div>
+  </section>
+
+  <!-- ALERTAS -->
+  <section id="alertas">
+    <div class="card">
+      <h2>Productos con stock bajo</h2>
+      <p class="muted">Aparecen acá los productos cuyo stock está en o por debajo del mínimo que les pusiste. Usá “Reponer” cuando llegue mercadería.</p>
+      <table>
+        <thead><tr><th>Producto</th><th class="num">Stock</th><th class="num">Mínimo</th><th></th></tr></thead>
+        <tbody id="tablaAlertas"></tbody>
+      </table>
+      <p id="sinAlertas" class="muted">Todo bien: no hay productos con stock bajo. ✅</p>
+    </div>
+  </section>
+
+  <!-- RESUMEN -->
+  <section id="resumen">
+    <div class="card">
+      <div class="row">
+        <div><label for="fechaResumen">Día</label><input id="fechaResumen" type="date"></div>
+      </div>
+    </div>
+    <div class="stats" style="margin-bottom:16px">
+      <div class="stat"><div class="v" id="rTotal">$0</div><div class="l">Vendido</div></div>
+      <div class="stat"><div class="v" id="rCant">0</div><div class="l">Ventas</div></div>
+      <div class="stat"><div class="v" id="rGanancia">$0</div><div class="l">Ganancia estimada</div></div>
+      <div class="stat"><div class="v" id="rTicket">$0</div><div class="l">Ticket promedio</div></div>
+    </div>
+    <div class="card">
+      <h2>Por medio de pago</h2>
+      <table><tbody id="rPagos"></tbody></table>
+    </div>
+    <div class="card">
+      <h2>Productos vendidos</h2>
+      <table>
+        <thead><tr><th>Producto</th><th class="num">Cantidad</th><th class="num">Total</th></tr></thead>
+        <tbody id="rProductos"></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h2>Ventas del día</h2>
+      <table>
+        <thead><tr><th>Hora</th><th>Detalle</th><th class="num">Total</th><th></th></tr></thead>
+        <tbody id="rVentas"></tbody>
+      </table>
+      <p id="sinVentas" class="muted">No hay ventas registradas este día.</p>
+    </div>
+  </section>
+
+  <!-- DATOS -->
+  <section id="datos">
+    <div class="card">
+      <h2>Copia de seguridad</h2>
+      <p>Los datos se guardan <b>solo en este navegador y en este dispositivo</b>. Si se borra el historial del navegador o se cambia de celular, se pierden.</p>
+      <p>Descargá una copia seguido (por ejemplo, al cerrar el día) y guardala en un lugar seguro. Con esa misma copia podés pasar los datos de la computadora al celular o al revés.</p>
+      <div class="row">
+        <button class="btn" id="exportar">⬇️ Descargar copia</button>
+        <label class="btn secondary" style="text-align:center; margin:0; color:var(--text); font-size:1rem">
+          ⬆️ Cargar copia
+          <input type="file" id="importar" accept="application/json,.json" hidden>
+        </label>
+      </div>
+      <p class="muted" id="ultimaCopia"></p>
+    </div>
+    <div class="card">
+      <h2>Exportar a planilla</h2>
+      <p class="muted">Archivos CSV que se abren con Excel o Google Sheets.</p>
+      <div class="row">
+        <button class="btn secondary" id="csvProductos">Productos y stock (CSV)</button>
+        <button class="btn secondary" id="csvVentas">Todas las ventas (CSV)</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Zona peligrosa</h2>
+      <button class="btn danger" id="borrarTodo">Borrar todos los datos</button>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* =====================================================================
+   Datos: se guardan en localStorage del navegador (versión 1).
+   SUPUESTO: un solo dispositivo a la vez; para pasar datos entre
+   celular y compu se usa la copia de seguridad (archivo .json).
+   ===================================================================== */
+const KEY = 'kiosco-datos-v1';
+let db = cargar();
+let carrito = [];
+let seleccionado = null;
+
+function cargar() {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY));
+    if (d && Array.isArray(d.productos) && Array.isArray(d.ventas)) return d;
+  } catch (e) {}
+  return { productos: [], ventas: [], ultimaCopia: null };
+}
+function guardar() { localStorage.setItem(KEY, JSON.stringify(db)); actualizarBadge(); }
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const $ = id => document.getElementById(id);
+const fmt = n => '$' + (Math.round(n * 100) / 100).toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const fmtCant = (n, u) => u === 'kg' ? (n < 1 ? Math.round(n * 1000) + ' g' : (Math.round(n * 1000) / 1000).toLocaleString('es-AR') + ' kg') : n.toLocaleString('es-AR') + ' u';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const hoyISO = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+const fechaLocal = ts => { const d = new Date(ts); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const esBajo = p => p.minimo > 0 && p.stock <= p.minimo;
+
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2200); }
+
+/* ---------- Pestañas ---------- */
+document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => irA(b.dataset.tab)));
+function irA(tab) {
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('main section').forEach(s => s.classList.toggle('active', s.id === tab));
+  if (tab === 'productos') renderProductos();
+  if (tab === 'alertas') renderAlertas();
+  if (tab === 'resumen') renderResumen();
+  if (tab === 'datos') renderDatos();
+}
+function actualizarBadge() {
+  const n = db.productos.filter(esBajo).length;
+  $('badge').hidden = n === 0; $('badge').textContent = n;
+}
+
+/* ---------- Productos ---------- */
+function unidadLabels() {
+  const kg = $('pUnidad').value === 'kg';
+  $('pCostoU').textContent = kg ? 'por kg' : 'por unidad';
+  $('pPrecioU').textContent = kg ? 'por kg' : 'por unidad';
+  $('pStockU').textContent = kg ? '(kg, ej: 2.5)' : '(unidades)';
+  ['pStock', 'pMinimo'].forEach(id => $(id).step = kg ? '0.001' : '1');
+}
+$('pUnidad').addEventListener('change', unidadLabels);
+
+$('formProducto').addEventListener('submit', e => {
+  e.preventDefault();
+  const id = $('pId').value;
+  const datos = {
+    nombre: $('pNombre').value.trim(),
+    codigo: $('pCodigo').value.trim(),
+    categoria: $('pCategoria').value.trim(),
+    unidad: $('pUnidad').value,
+    costo: parseFloat($('pCosto').value) || 0,
+    precio: parseFloat($('pPrecio').value) || 0,
+    stock: parseFloat($('pStock').value) || 0,
+    minimo: parseFloat($('pMinimo').value) || 0,
+  };
+  if (!datos.nombre) return toast('Falta el nombre');
+  if (datos.codigo && db.productos.some(p => p.codigo === datos.codigo && p.id !== id)) return toast('Ese código ya lo tiene otro producto');
+  if (id) Object.assign(db.productos.find(p => p.id === id), datos);
+  else db.productos.push({ id: uid(), ...datos });
+  guardar(); limpiarForm(); renderProductos();
+  toast(id ? 'Producto actualizado' : 'Producto agregado');
+});
+function limpiarForm() {
+  $('formProducto').reset(); $('pId').value = '';
+  $('formTitulo').textContent = 'Agregar producto'; $('cancelarEdicion').hidden = true; unidadLabels();
+}
+$('cancelarEdicion').addEventListener('click', limpiarForm);
+$('filtroProd').addEventListener('input', renderProductos);
+
+function renderProductos() {
+  const f = norm($('filtroProd').value);
+  const lista = db.productos
+    .filter(p => !f || norm(p.nombre + ' ' + p.codigo + ' ' + p.categoria).includes(f))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  $('tablaProductos').innerHTML = lista.map(p => `
+    <tr>
+      <td>${esc(p.nombre)} ${p.categoria ? `<span class="tag">${esc(p.categoria)}</span>` : ''}
+        ${p.codigo ? `<div class="muted">Cód. ${esc(p.codigo)}</div>` : ''}</td>
+      <td class="num">${fmt(p.precio)}${p.unidad === 'kg' ? '<span class="muted">/kg</span>' : ''}</td>
+      <td class="num ${esBajo(p) ? 'low' : ''}">${fmtCant(p.stock, p.unidad)}</td>
+      <td class="num"><div class="actions">
+        <button class="btn small ok" onclick="reponer('${p.id}')">Reponer</button>
+        <button class="btn small secondary" onclick="editar('${p.id}')">Editar</button>
+        <button class="btn small danger" onclick="eliminar('${p.id}')">✕</button>
+      </div></td>
+    </tr>`).join('');
+  $('sinProductos').hidden = db.productos.length > 0;
+  $('categorias').innerHTML = [...new Set(db.productos.map(p => p.categoria).filter(Boolean))].map(c => `<option value="${esc(c)}">`).join('');
+}
+function editar(id) {
+  const p = db.productos.find(x => x.id === id); if (!p) return;
+  $('pId').value = p.id; $('pNombre').value = p.nombre; $('pCodigo').value = p.codigo || '';
+  $('pCategoria').value = p.categoria || ''; $('pUnidad').value = p.unidad; $('pCosto').value = p.costo || '';
+  $('pPrecio').value = p.precio; $('pStock').value = p.stock; $('pMinimo').value = p.minimo || '';
+  $('formTitulo').textContent = 'Editar: ' + p.nombre; $('cancelarEdicion').hidden = false; unidadLabels();
+  irA('productos'); window.scrollTo({ top: 0, behavior: 'smooth' }); $('pNombre').focus();
+}
+function eliminar(id) {
+  const p = db.productos.find(x => x.id === id);
+  if (!p || !confirm(`¿Eliminar "${p.nombre}"? Las ventas pasadas se conservan.`)) return;
+  db.productos = db.productos.filter(x => x.id !== id); guardar(); renderProductos(); renderAlertas();
+}
+function reponer(id) {
+  const p = db.productos.find(x => x.id === id); if (!p) return;
+  const txt = prompt(`¿Cuánto ingresó de "${p.nombre}"? (${p.unidad === 'kg' ? 'en kg, ej: 2.5' : 'unidades'})\nStock actual: ${fmtCant(p.stock, p.unidad)}`);
+  if (txt === null) return;
+  const n = parseFloat(String(txt).replace(',', '.'));
+  if (!(n > 0)) return toast('Cantidad no válida');
+  p.stock = Math.round((p.stock + n) * 1000) / 1000;
+  guardar(); renderProductos(); renderAlertas();
+  toast(`Stock de ${p.nombre}: ${fmtCant(p.stock, p.unidad)}`);
+}
+
+/* ---------- Vender ---------- */
+$('buscar').addEventListener('input', () => {
+  const q = norm($('buscar').value.trim());
+  if (!q) { $('resultados').hidden = true; return; }
+  const lista = db.productos.filter(p => norm(p.nombre + ' ' + p.codigo).includes(q)).slice(0, 12);
+  $('resultados').hidden = false;
+  $('resultados').innerHTML = lista.length ? lista.map(p => `
+    <div onclick="seleccionar('${p.id}')"><span>${esc(p.nombre)}</span>
+    <span class="muted">${fmt(p.precio)}${p.unidad === 'kg' ? '/kg' : ''} · <span class="${esBajo(p) ? 'low' : ''}">${fmtCant(p.stock, p.unidad)}</span></span></div>`).join('')
+    : '<div class="muted">No se encontró. Cargalo en “Productos”.</div>';
+});
+$('buscar').addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  const q = $('buscar').value.trim();
+  const exacto = db.productos.find(p => p.codigo && p.codigo === q); // lector de código de barras
+  if (exacto) { seleccionar(exacto.id); if (exacto.unidad === 'u') { $('cantidad').value = 1; agregarAlCarrito(); } }
+});
+function seleccionar(id) {
+  seleccionado = db.productos.find(p => p.id === id); if (!seleccionado) return;
+  const kg = seleccionado.unidad === 'kg';
+  $('buscar').value = seleccionado.nombre; $('resultados').hidden = true; $('cantidadBox').hidden = false;
+  $('cantLabel').textContent = kg ? 'Peso (gramos)' : 'Cantidad';
+  $('cantidad').step = kg ? '10' : '1'; $('cantidad').value = kg ? '' : 1; $('monto').value = '';
+  $('montoBox').hidden = !kg;
+  $('seleccionInfo').textContent = `${seleccionado.nombre}: ${fmt(seleccionado.precio)}${kg ? ' por kg' : ''} · Stock: ${fmtCant(seleccionado.stock, seleccionado.unidad)}`;
+  $('cantidad').focus(); $('cantidad').select();
+}
+$('monto').addEventListener('input', () => {
+  if (!seleccionado || !seleccionado.precio) return;
+  const m = parseFloat($('monto').value) || 0;
+  $('cantidad').value = m ? Math.round(m / seleccionado.precio * 1000) : '';
+});
+$('cantidad').addEventListener('input', () => { if (seleccionado?.unidad === 'kg') $('monto').value = ''; });
+$('agregar').addEventListener('click', agregarAlCarrito);
+$('cantidad').addEventListener('keydown', e => { if (e.key === 'Enter') agregarAlCarrito(); });
+$('monto').addEventListener('keydown', e => { if (e.key === 'Enter') agregarAlCarrito(); });
+
+function agregarAlCarrito() {
+  if (!seleccionado) return toast('Elegí un producto');
+  const p = seleccionado, kg = p.unidad === 'kg';
+  let cant = parseFloat($('cantidad').value);
+  if (!(cant > 0)) return toast('Poné una cantidad');
+  if (kg) cant = cant / 1000; // gramos -> kg
+  const montoFijo = kg ? parseFloat($('monto').value) : NaN;
+  const yaEnCarrito = carrito.filter(i => i.id === p.id).reduce((s, i) => s + i.cantidad, 0);
+  if (cant + yaEnCarrito > p.stock + 1e-9 &&
+      !confirm(`Según el sistema solo hay ${fmtCant(p.stock, p.unidad)} de ${p.nombre}. ¿Vender igual? (el stock quedará en negativo)`)) return;
+  const subtotal = montoFijo > 0 ? montoFijo : Math.round(cant * p.precio * 100) / 100;
+  const existente = !kg && carrito.find(i => i.id === p.id);
+  if (existente) { existente.cantidad += cant; existente.subtotal = Math.round(existente.cantidad * p.precio * 100) / 100; }
+  else carrito.push({ id: p.id, nombre: p.nombre, unidad: p.unidad, cantidad: cant, precio: p.precio, costo: p.costo || 0, subtotal });
+  seleccionado = null; $('buscar').value = ''; $('cantidadBox').hidden = true; $('buscar').focus();
+  renderCarrito();
+}
+function quitarItem(i) { carrito.splice(i, 1); renderCarrito(); }
+function renderCarrito() {
+  $('carrito').innerHTML = carrito.map((i, idx) => `
+    <tr><td>${esc(i.nombre)}</td><td class="num">${fmtCant(i.cantidad, i.unidad)}</td>
+    <td class="num">${fmt(i.subtotal)}</td>
+    <td class="num"><button class="btn small secondary" onclick="quitarItem(${idx})">✕</button></td></tr>`).join('');
+  $('carritoVacio').hidden = carrito.length > 0;
+  $('totalVenta').textContent = fmt(carrito.reduce((s, i) => s + i.subtotal, 0));
+}
+$('cancelarVenta').addEventListener('click', () => { if (carrito.length && confirm('¿Vaciar el ticket?')) { carrito = []; renderCarrito(); } });
+$('confirmarVenta').addEventListener('click', () => {
+  if (!carrito.length) return toast('El ticket está vacío');
+  const total = Math.round(carrito.reduce((s, i) => s + i.subtotal, 0) * 100) / 100;
+  carrito.forEach(i => {
+    const p = db.productos.find(x => x.id === i.id);
+    if (p) p.stock = Math.round((p.stock - i.cantidad) * 1000) / 1000;
+  });
+  db.ventas.push({ id: uid(), fecha: Date.now(), items: carrito, total, medio: $('medioPago').value });
+  guardar();
+  const bajos = carrito.map(i => db.productos.find(p => p.id === i.id)).filter(p => p && esBajo(p));
+  carrito = []; renderCarrito();
+  toast(`Venta de ${fmt(total)} registrada` + (bajos.length ? ` · ⚠️ Stock bajo: ${bajos.map(p => p.nombre).join(', ')}` : ''));
+});
+
+/* ---------- Alertas ---------- */
+function renderAlertas() {
+  const lista = db.productos.filter(esBajo).sort((a, b) => a.stock / (a.minimo || 1) - b.stock / (b.minimo || 1));
+  $('tablaAlertas').innerHTML = lista.map(p => `
+    <tr><td>${esc(p.nombre)}</td><td class="num low">${fmtCant(p.stock, p.unidad)}</td>
+    <td class="num">${fmtCant(p.minimo, p.unidad)}</td>
+    <td class="num"><button class="btn small ok" onclick="reponer('${p.id}')">Reponer</button></td></tr>`).join('');
+  $('sinAlertas').hidden = lista.length > 0;
+}
+
+/* ---------- Resumen ---------- */
+$('fechaResumen').value = hoyISO();
+$('fechaResumen').addEventListener('change', renderResumen);
+function renderResumen() {
+  const dia = $('fechaResumen').value || hoyISO();
+  const ventas = db.ventas.filter(v => fechaLocal(v.fecha) === dia);
+  const total = ventas.reduce((s, v) => s + v.total, 0);
+  const costo = ventas.reduce((s, v) => s + v.items.reduce((a, i) => a + i.cantidad * (i.costo || 0), 0), 0);
+  const sinCosto = ventas.some(v => v.items.some(i => !i.costo));
+  $('rTotal').textContent = fmt(total);
+  $('rCant').textContent = ventas.length;
+  $('rGanancia').textContent = fmt(total - costo) + (sinCosto ? '*' : '');
+  $('rGanancia').title = sinCosto ? 'Algunos productos no tienen costo cargado' : '';
+  $('rTicket').textContent = fmt(ventas.length ? total / ventas.length : 0);
+
+  const pagos = {};
+  ventas.forEach(v => pagos[v.medio] = (pagos[v.medio] || 0) + v.total);
+  $('rPagos').innerHTML = Object.entries(pagos).map(([m, t]) => `<tr><td>${esc(m)}</td><td class="num">${fmt(t)}</td></tr>`).join('')
+    || '<tr><td class="muted">Sin ventas</td></tr>';
+
+  const prods = {};
+  ventas.forEach(v => v.items.forEach(i => {
+    const k = i.id; prods[k] = prods[k] || { nombre: i.nombre, unidad: i.unidad, cant: 0, total: 0 };
+    prods[k].cant += i.cantidad; prods[k].total += i.subtotal;
+  }));
+  $('rProductos').innerHTML = Object.values(prods).sort((a, b) => b.total - a.total)
+    .map(p => `<tr><td>${esc(p.nombre)}</td><td class="num">${fmtCant(Math.round(p.cant * 1000) / 1000, p.unidad)}</td><td class="num">${fmt(p.total)}</td></tr>`).join('')
+    || '<tr><td class="muted">Sin ventas</td></tr>';
+
+  $('rVentas').innerHTML = ventas.slice().reverse().map(v => `
+    <tr><td>${new Date(v.fecha).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}</td>
+    <td>${v.items.map(i => esc(i.nombre) + ' ×' + fmtCant(i.cantidad, i.unidad)).join(', ')} <span class="muted">· ${esc(v.medio)}</span></td>
+    <td class="num">${fmt(v.total)}</td>
+    <td class="num"><button class="btn small danger" title="Anular venta (devuelve el stock)" onclick="anularVenta('${v.id}')">Anular</button></td></tr>`).join('');
+  $('sinVentas').hidden = ventas.length > 0;
+}
+function anularVenta(id) {
+  const v = db.ventas.find(x => x.id === id);
+  if (!v || !confirm(`¿Anular la venta de ${fmt(v.total)}? El stock se devuelve.`)) return;
+  v.items.forEach(i => { const p = db.productos.find(x => x.id === i.id); if (p) p.stock = Math.round((p.stock + i.cantidad) * 1000) / 1000; });
+  db.ventas = db.ventas.filter(x => x.id !== id); guardar(); renderResumen(); toast('Venta anulada');
+}
+
+/* ---------- Copia de seguridad y CSV ---------- */
+function descargar(nombre, contenido, tipo) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([contenido], { type: tipo }));
+  a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function renderDatos() {
+  $('ultimaCopia').textContent = db.ultimaCopia ? 'Última copia descargada: ' + new Date(db.ultimaCopia).toLocaleString('es-AR') : 'Todavía no descargaste ninguna copia.';
+}
+$('exportar').addEventListener('click', () => {
+  db.ultimaCopia = Date.now(); guardar();
+  descargar(`kiosco-copia-${hoyISO()}.json`, JSON.stringify(db, null, 2), 'application/json');
+  renderDatos();
+});
+$('importar').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const d = JSON.parse(r.result);
+      if (!Array.isArray(d.productos) || !Array.isArray(d.ventas)) throw new Error();
+      if (!confirm(`La copia tiene ${d.productos.length} productos y ${d.ventas.length} ventas. Esto REEMPLAZA los datos actuales de este dispositivo. ¿Seguir?`)) return;
+      db = d; guardar(); renderDatos(); toast('Copia cargada');
+    } catch { toast('El archivo no es una copia válida'); }
+    e.target.value = '';
+  };
+  r.readAsText(f);
+});
+const csv = filas => '﻿' + filas.map(f => f.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\n');
+$('csvProductos').addEventListener('click', () => descargar(`productos-${hoyISO()}.csv`, csv([
+  ['Nombre', 'Código', 'Categoría', 'Unidad', 'Costo', 'Precio', 'Stock', 'Mínimo'],
+  ...db.productos.map(p => [p.nombre, p.codigo, p.categoria, p.unidad, p.costo, p.precio, p.stock, p.minimo])
+]), 'text/csv'));
+$('csvVentas').addEventListener('click', () => descargar(`ventas-${hoyISO()}.csv`, csv([
+  ['Fecha', 'Hora', 'Producto', 'Cantidad', 'Unidad', 'Subtotal', 'Medio de pago', 'ID venta'],
+  ...db.ventas.flatMap(v => v.items.map(i => [fechaLocal(v.fecha), new Date(v.fecha).toLocaleTimeString('es-AR'), i.nombre, i.cantidad, i.unidad, i.subtotal, v.medio, v.id]))
+]), 'text/csv'));
+$('borrarTodo').addEventListener('click', () => {
+  if (!confirm('¿Borrar TODOS los productos y ventas de este dispositivo? No se puede deshacer.')) return;
+  if (prompt('Escribí BORRAR para confirmar') !== 'BORRAR') return;
+  db = { productos: [], ventas: [], ultimaCopia: null }; guardar(); toast('Datos borrados');
+});
+
+/* ---------- Inicio ---------- */
+unidadLabels(); renderCarrito(); actualizarBadge();
+</script>
+</body>
+</html>
