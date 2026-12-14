@@ -76,8 +76,11 @@
   .aviso { padding: 10px 12px; border-radius: 8px; background: #fffbeb; border: 1px solid #fcd34d; font-size: .9rem; margin: 8px 0; }
   .aviso.ok { background: #f0fdf4; border-color: #86efac; }
   pre.ocr { white-space: pre-wrap; font-size: .8rem; background: #f9fafb; padding: 8px; border-radius: 8px; max-height: 300px; overflow: auto; }
+  .show-sm { display: none; }
   @media (max-width: 600px) {
     .hide-sm { display: none; }
+    .show-sm { display: block; }
+    .show-sm .actions { justify-content: flex-start; }
     main { padding: 10px; }
   }
 </style>
@@ -152,11 +155,13 @@
             <select id="pUnidad"><option value="u">Unidad</option><option value="kg">Peso (kg)</option></select>
           </div>
           <div><label for="pCosto">Costo ($) <span id="pCostoU">por unidad</span></label><input id="pCosto" type="number" min="0" step="0.01" inputmode="decimal"></div>
+          <div><label for="pMargen">Ganancia (%)</label><input id="pMargen" type="number" min="0" step="0.1" inputmode="decimal" placeholder="Ej: 40"></div>
           <div><label for="pPrecio">Precio venta ($) * <span id="pPrecioU">por unidad</span></label><input id="pPrecio" type="number" min="0" step="0.01" required inputmode="decimal"></div>
           <div><label for="pStock">Stock actual <span id="pStockU">(unidades)</span></label><input id="pStock" type="number" min="0" step="1" inputmode="decimal"></div>
           <div><label for="pMinimo">Avisar si baja de</label><input id="pMinimo" type="number" min="0" step="1" inputmode="decimal"></div>
         </div>
         <div class="row" style="margin-top:12px">
+          <p class="muted" id="pGanancia" style="flex-basis:100%; margin:0"></p>
           <button type="submit" class="btn">Guardar</button>
           <button type="button" class="btn secondary" id="cancelarEdicion" hidden>Cancelar edición</button>
         </div>
@@ -168,7 +173,7 @@
         <div><label for="filtroProd">Buscar</label><input id="filtroProd" placeholder="Filtrar por nombre, código o categoría"></div>
       </div>
       <table>
-        <thead><tr><th>Producto</th><th class="num">Precio</th><th class="num">Stock</th><th class="num"></th></tr></thead>
+        <thead><tr><th>Producto</th><th class="num">Precio</th><th class="num">Ganancia</th><th class="num">Stock</th><th class="num hide-sm"></th></tr></thead>
         <tbody id="tablaProductos"></tbody>
       </table>
       <p id="sinProductos" class="muted">Todavía no cargaste productos.</p>
@@ -208,7 +213,7 @@
     <div class="card">
       <h2>Productos vendidos</h2>
       <table>
-        <thead><tr><th>Producto</th><th class="num">Cantidad</th><th class="num">Total</th></tr></thead>
+        <thead><tr><th>Producto</th><th class="num">Cantidad</th><th class="num">Total</th><th class="num">Ganancia</th></tr></thead>
         <tbody id="rProductos"></tbody>
       </table>
     </div>
@@ -431,6 +436,7 @@ $('formProducto').addEventListener('submit', e => {
     precio: parseFloat($('pPrecio').value) || 0,
     stock: parseFloat($('pStock').value) || 0,
     minimo: parseFloat($('pMinimo').value) || 0,
+    margen: $('pMargen').value === '' ? null : parseFloat($('pMargen').value),
   };
   if (!datos.nombre) return toast('Falta el nombre');
   if (datos.codigo && db.productos.some(p => p.codigo === datos.codigo && p.id !== id)) return toast('Ese código ya lo tiene otro producto');
@@ -441,9 +447,27 @@ $('formProducto').addEventListener('submit', e => {
 });
 function limpiarForm() {
   $('formProducto').reset(); $('pId').value = '';
-  $('formTitulo').textContent = 'Agregar producto'; $('cancelarEdicion').hidden = true; unidadLabels();
+  $('formTitulo').textContent = 'Agregar producto'; $('cancelarEdicion').hidden = true; unidadLabels(); mostrarGananciaForm();
 }
 $('cancelarEdicion').addEventListener('click', limpiarForm);
+// Ganancia: con costo y % calcula el precio; si se escribe el precio, calcula el %.
+const precioDesdeMargen = (costo, margen) => Math.round(costo * (1 + margen / 100) * 100) / 100;
+const margenDe = (costo, precio) => costo > 0 && precio > 0 ? Math.round((precio / costo - 1) * 1000) / 10 : null;
+const gananciaUnidad = p => p.costo > 0 ? p.precio - p.costo : null;
+['pCosto', 'pMargen'].forEach(id => $(id).addEventListener('input', () => {
+  const costo = parseFloat($('pCosto').value), margen = parseFloat($('pMargen').value);
+  if (costo > 0 && !isNaN(margen)) $('pPrecio').value = precioDesdeMargen(costo, margen);
+  mostrarGananciaForm();
+}));
+$('pPrecio').addEventListener('input', () => {
+  const m = margenDe(parseFloat($('pCosto').value), parseFloat($('pPrecio').value));
+  $('pMargen').value = m === null ? '' : m; mostrarGananciaForm();
+});
+function mostrarGananciaForm() {
+  const costo = parseFloat($('pCosto').value), precio = parseFloat($('pPrecio').value);
+  $('pGanancia').textContent = costo > 0 && precio > 0
+    ? `Ganás ${fmt(precio - costo)} ${$('pUnidad').value === 'kg' ? 'por kg' : 'por unidad'} (${margenDe(costo, precio)}% sobre el costo).` : '';
+}
 $('filtroProd').addEventListener('input', renderProductos);
 
 function renderProductos() {
@@ -451,18 +475,19 @@ function renderProductos() {
   const lista = db.productos
     .filter(p => !f || norm(p.nombre + ' ' + p.codigo + ' ' + p.categoria).includes(f))
     .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
-  $('tablaProductos').innerHTML = lista.map(p => `
-    <tr>
-      <td>${esc(p.nombre)} ${p.categoria ? `<span class="tag">${esc(p.categoria)}</span>` : ''}
-        ${p.codigo ? `<div class="muted">Cód. ${esc(p.codigo)}</div>` : ''}</td>
-      <td class="num">${fmt(p.precio)}${p.unidad === 'kg' ? '<span class="muted">/kg</span>' : ''}</td>
-      <td class="num ${esBajo(p) ? 'low' : ''}">${fmtCant(p.stock, p.unidad)}</td>
-      <td class="num"><div class="actions">
+  $('tablaProductos').innerHTML = lista.map(p => { const acciones = `<div class="actions">
         <button class="btn small ok" onclick="reponer('${p.id}')">Reponer</button>
         <button class="btn small secondary" onclick="editar('${p.id}')">Editar</button>
         <button class="btn small danger" onclick="eliminar('${p.id}')">✕</button>
-      </div></td>
-    </tr>`).join('');
+      </div>`; return `
+    <tr>
+      <td>${esc(p.nombre)} ${p.categoria ? `<span class="tag">${esc(p.categoria)}</span>` : ''}
+        ${p.codigo ? `<div class="muted">Cód. ${esc(p.codigo)}</div>` : ''}<div class="show-sm" style="margin-top:6px">${acciones}</div></td>
+      <td class="num">${fmt(p.precio)}${p.unidad === 'kg' ? '<span class="muted">/kg</span>' : ''}</td>
+      <td class="num">${gananciaUnidad(p) === null ? '<span class="muted">sin costo</span>' : `${fmt(gananciaUnidad(p))}<div class="muted">${margenDe(p.costo, p.precio) ?? ''}%</div>`}</td>
+      <td class="num ${esBajo(p) ? 'low' : ''}">${fmtCant(p.stock, p.unidad)}</td>
+      <td class="num hide-sm">${acciones}</td>
+    </tr>`; }).join('');
   $('sinProductos').hidden = db.productos.length > 0;
   $('categorias').innerHTML = [...new Set(db.productos.map(p => p.categoria).filter(Boolean))].map(c => `<option value="${esc(c)}">`).join('');
 }
@@ -471,6 +496,7 @@ function editar(id) {
   $('pId').value = p.id; $('pNombre').value = p.nombre; $('pCodigo').value = p.codigo || '';
   $('pCategoria').value = p.categoria || ''; $('pUnidad').value = p.unidad; $('pCosto').value = p.costo || '';
   $('pPrecio').value = p.precio; $('pStock').value = p.stock; $('pMinimo').value = p.minimo || '';
+  const m = p.margen ?? margenDe(p.costo, p.precio); $('pMargen').value = m === null || m === undefined ? '' : m; mostrarGananciaForm();
   $('formTitulo').textContent = 'Editar: ' + p.nombre; $('cancelarEdicion').hidden = false; unidadLabels();
   irA('productos'); window.scrollTo({ top: 0, behavior: 'smooth' }); $('pNombre').focus();
 }
@@ -603,11 +629,13 @@ function renderResumen() {
 
   const prods = {};
   ventas.forEach(v => v.items.forEach(i => {
-    const k = i.id; prods[k] = prods[k] || { nombre: i.nombre, unidad: i.unidad, cant: 0, total: 0 };
+    const k = i.id; prods[k] = prods[k] || { nombre: i.nombre, unidad: i.unidad, cant: 0, total: 0, costo: 0, sinCosto: false };
     prods[k].cant += i.cantidad; prods[k].total += i.subtotal;
+    prods[k].costo += i.cantidad * (i.costo || 0); if (!i.costo) prods[k].sinCosto = true;
   }));
   $('rProductos').innerHTML = Object.values(prods).sort((a, b) => b.total - a.total)
-    .map(p => `<tr><td>${esc(p.nombre)}</td><td class="num">${fmtCant(Math.round(p.cant * 1000) / 1000, p.unidad)}</td><td class="num">${fmt(p.total)}</td></tr>`).join('')
+    .map(p => `<tr><td>${esc(p.nombre)}</td><td class="num">${fmtCant(Math.round(p.cant * 1000) / 1000, p.unidad)}</td><td class="num">${fmt(p.total)}</td>
+      <td class="num">${p.sinCosto ? '<span class="muted">sin costo</span>' : `${fmt(p.total - p.costo)}<div class="muted">${p.costo ? Math.round((p.total / p.costo - 1) * 1000) / 10 + '%' : ''}</div>`}</td></tr>`).join('')
     || '<tr><td class="muted">Sin ventas</td></tr>';
 
   $('rVentas').innerHTML = ventas.slice().reverse().map(v => `
@@ -657,8 +685,8 @@ $('importar').addEventListener('change', e => {
 });
 const csv = filas => '﻿' + filas.map(f => f.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\n');
 $('csvProductos').addEventListener('click', () => descargar(`productos-${hoyISO()}.csv`, csv([
-  ['Nombre', 'Código', 'Categoría', 'Unidad', 'Costo', 'Precio', 'Stock', 'Mínimo'],
-  ...db.productos.map(p => [p.nombre, p.codigo, p.categoria, p.unidad, p.costo, p.precio, p.stock, p.minimo])
+  ['Nombre', 'Código', 'Categoría', 'Unidad', 'Costo', 'Ganancia %', 'Precio', 'Ganancia $', 'Stock', 'Mínimo'],
+  ...db.productos.map(p => [p.nombre, p.codigo, p.categoria, p.unidad, p.costo, margenDe(p.costo, p.precio) ?? '', p.precio, gananciaUnidad(p) ?? '', p.stock, p.minimo])
 ]), 'text/csv'));
 $('csvVentas').addEventListener('click', async () => (await asegurarTodo(), descargar)(`ventas-${hoyISO()}.csv`, csv([
   ['Fecha', 'Hora', 'Producto', 'Cantidad', 'Unidad', 'Subtotal', 'Medio de pago', 'ID venta'],
@@ -954,7 +982,7 @@ function abrirValidacion(datos, texto, vista) {
   datos.items.forEach(it => {
     const p = buscarProducto(it);
     it.productoId = p ? p.id : '';
-    if (p) { it.precio = p.precio; if (!/kg/i.test(it.desc) && it.unidad === 'u') it.unidad = p.unidad; }
+    if (p) { it.precio = p.margen != null && it.costo > 0 ? precioDesdeMargen(it.costo, p.margen) : p.precio; if (!/kg/i.test(it.desc) && it.unidad === 'u') it.unidad = p.unidad; }
     else it.precio = Math.round(it.costo * (1 + margen));
   });
   factura = datos;
@@ -994,6 +1022,7 @@ function renderItems() {
         <div><label>Unidad</label><select data-f="unidad"><option value="u">Unidad</option><option value="kg">kg</option></select></div>
         <div><label>Costo unitario ($)</label><input data-f="costo" type="number" min="0" step="any" inputmode="decimal" value="${it.costo}"></div>
         <div><label>Subtotal ($)</label><input data-f="subtotal" type="number" min="0" step="any" inputmode="decimal" value="${it.subtotal}"></div>
+        <div><label>Ganancia (%)</label><input data-f="margen" type="number" min="0" step="0.1" inputmode="decimal" value="${margenDe(it.costo, it.precio) ?? ''}"></div>
         <div><label>Precio de venta ($)</label><input data-f="precio" type="number" min="0" step="any" inputmode="decimal" value="${it.precio}"></div>
       </div>
     </div>`).join('');
@@ -1007,17 +1036,20 @@ function renderItems() {
 $('valItems').addEventListener('input', e => {
   const card = e.target.closest('.item-card'), f = e.target.dataset.f; if (!card || !f) return;
   const it = factura.items[card.dataset.i], v = e.target.value;
-  if (['cantidad', 'costo', 'subtotal', 'precio'].includes(f)) it[f] = parseFloat(v) || 0; else it[f] = v;
+  if (['cantidad', 'costo', 'subtotal', 'precio', 'margen'].includes(f)) it[f] = parseFloat(v) || 0; else it[f] = v;
   const set = (campo, val) => { it[campo] = Math.round(val * 100) / 100; card.querySelector(`[data-f=${campo}]`).value = it[campo]; };
   if (f === 'cantidad' || f === 'costo') set('subtotal', it.cantidad * it.costo);
   if (f === 'subtotal' && it.cantidad) set('costo', it.subtotal / it.cantidad);
+  const campoMargen = card.querySelector('[data-f=margen]'), margen = parseFloat(campoMargen.value);
+  if (f === 'precio') campoMargen.value = margenDe(it.costo, it.precio) ?? '';
+  else if (['margen', 'costo', 'subtotal', 'cantidad'].includes(f) && !isNaN(margen) && it.costo > 0) set('precio', precioDesdeMargen(it.costo, margen));
   if (f === 'productoId') {
     const p = db.productos.find(x => x.id === v);
-    it.precio = p ? p.precio : Math.round(it.costo * (1 + (parseFloat($('fMargen').value) || 0) / 100));
+    it.precio = p ? (p.margen != null && it.costo > 0 ? precioDesdeMargen(it.costo, p.margen) : p.precio) : Math.round(it.costo * (1 + (parseFloat($('fMargen').value) || 0) / 100));
     if (p) it.unidad = p.unidad;
     it.ok = true; renderItems(); return;
   }
-  if (f !== 'desc' && f !== 'precio') { it.ok = true; card.classList.remove('revisar'); card.querySelector('.item-head span').innerHTML = !it.productoId ? '<span class="tag">Producto nuevo</span>' : ''; }
+  if (!['desc', 'precio', 'margen'].includes(f)) { it.ok = true; card.classList.remove('revisar'); card.querySelector('.item-head span').innerHTML = !it.productoId ? '<span class="tag">Producto nuevo</span>' : ''; }
   actualizarSuma();
 });
 $('valItems').addEventListener('click', e => {
@@ -1079,6 +1111,7 @@ $('validarFactura').addEventListener('click', () => {
     p.stock = Math.round((p.stock + it.cantidad) * 1000) / 1000;
     if (it.costo > 0) p.costo = it.costo;
     if (it.precio > 0) p.precio = it.precio;
+    if (p.costo > 0 && p.precio > 0) p.margen = margenDe(p.costo, p.precio);
     p.unidad = it.unidad; p.proveedorId = prov.id;
     p.alias = p.alias || [];
     if (it.desc.trim() && norm(it.desc) !== norm(p.nombre) && !p.alias.some(a => norm(a) === norm(it.desc))) p.alias.push(it.desc.trim());
