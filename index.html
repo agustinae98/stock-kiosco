@@ -1131,7 +1131,7 @@ function anularCompra(id) {
      y sube los cambios cuando vuelve la conexión.
    ===================================================================== */
 // Datos públicos del proyecto de Supabase (Project URL y publishable key).
-const NUBE_CONFIG = { url: '', key: '' };
+const NUBE_CONFIG = { url: 'https://kvljedlmtsskqxcyzdad.supabase.co', key: 'sb_publishable_rzobj8DoCYmevQuT9Z_E8Q_a9pLYIFa' };
 const NUBE = (() => { try { return JSON.parse(localStorage.getItem('kiosco-nube-config')) || NUBE_CONFIG; } catch { return NUBE_CONFIG; } })();
 const NUBE_ACTIVA = !!(NUBE.url && NUBE.key);
 const LIB_SUPABASE = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js';
