@@ -10,8 +10,17 @@ App web simple para controlar el stock y las ventas de un kiosco. Es un solo arc
 - **Facturas**: sacás una foto (o elegís el PDF) de la factura del proveedor y el sistema lee proveedor, CUIT, número, fecha, productos, cantidades y montos. Después aparece una pantalla de revisión donde se puede corregir todo, elegir a qué producto corresponde cada renglón (o crear uno nuevo) y poner el precio de venta. Recién al tocar "Validar y cargar stock" se suma el stock, se actualizan costos y precios, y la compra queda registrada para ese proveedor. También se pueden anular compras.
 - **Copias**: descargar y cargar una copia de seguridad (.json) y exportar a CSV para Excel.
 
-## Importante
-Los datos se guardan en el navegador de cada dispositivo (localStorage). No se sincronizan solos entre el celular y la compu: para pasarlos hay que descargar la copia en uno y cargarla en el otro.
+## Dónde se guardan los datos
+- **Con la nube (Supabase)**: los datos quedan en una base de datos online y se comparten entre el celular y la compu. Se entra con email y contraseña. Si se corta internet, la app sigue funcionando y sube los cambios cuando vuelve la conexión. Si dos dispositivos venden a la vez, se combinan las ventas y el stock en vez de pisarse.
+- **Sin configurar la nube**: los datos quedan solo en el navegador de ese dispositivo (como en la primera versión).
+
+### Configurar la nube
+1. Crear un proyecto gratis en [supabase.com](https://supabase.com).
+2. En **SQL Editor**, pegar y ejecutar [`supabase.sql`](supabase.sql).
+3. En **Authentication → Users**, crear el usuario del kiosco (con *Auto Confirm User*) y desactivar *Allow new users to sign up*.
+4. Poner la **Project URL** y la **publishable key** en `NUBE_CONFIG`, dentro de `index.html`. Son datos públicos: la seguridad la dan las reglas de la tabla, que dejan a cada usuario ver solo lo suyo.
+
+La primera vez que un dispositivo entra a la cuenta, los datos que ya tenía se suben a la nube.
 
 ## Lectura de facturas
 - Funciona en el navegador con [Tesseract.js](https://github.com/naptha/tesseract.js) (OCR) y [pdf.js](https://mozilla.github.io/pdf.js/). La primera vez necesita internet para descargar el lector (unos 15 MB); después queda en la caché del navegador.

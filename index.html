@@ -14,6 +14,13 @@
   body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); font-size: 16px; }
   header { background: var(--primary); color: #fff; padding: 12px 16px; position: sticky; top: 0; z-index: 10; }
   header h1 { margin: 0; font-size: 1.15rem; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  #estadoNube { font-size: .8rem; background: rgba(255,255,255,.18); padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+  #estadoNube[data-tipo=offline], #estadoNube[data-tipo=error] { background: #fbbf24; color: #1d2430; }
+  #login { position: fixed; inset: 0; background: var(--bg); z-index: 100; display: flex; align-items: center; justify-content: center; padding: 16px; }
+  #login[hidden] { display: none; }
+  #login .card { width: 100%; max-width: 380px; }
+  .error { color: var(--danger); font-size: .9rem; }
   nav { display: flex; gap: 4px; overflow-x: auto; background: #fff; border-bottom: 1px solid var(--border); position: sticky; top: 46px; z-index: 9; }
   nav button { flex: 1; min-width: 90px; padding: 12px 8px; border: none; background: none; font-size: .95rem; color: var(--muted); border-bottom: 3px solid transparent; cursor: pointer; white-space: nowrap; }
   nav button.active { color: var(--primary); border-bottom-color: var(--primary); font-weight: 600; }
@@ -76,7 +83,7 @@
 </style>
 </head>
 <body>
-<header><h1>🏪 Kiosco · Stock y ventas</h1></header>
+<header><h1>🏪 Kiosco · Stock y ventas</h1><span id="estadoNube" hidden></span></header>
 <nav>
   <button data-tab="vender" class="active">Vender</button>
   <button data-tab="productos">Productos</button>
@@ -299,8 +306,11 @@
   <section id="datos">
     <div class="card">
       <h2>Copia de seguridad</h2>
-      <p>Los datos se guardan <b>solo en este navegador y en este dispositivo</b>. Si se borra el historial del navegador o se cambia de celular, se pierden.</p>
-      <p>Descargá una copia seguido (por ejemplo, al cerrar el día) y guardala en un lugar seguro. Con esa misma copia podés pasar los datos de la computadora al celular o al revés.</p>
+      <div id="textoLocal">
+        <p>Los datos se guardan <b>solo en este navegador y en este dispositivo</b>. Si se borra el historial del navegador o se cambia de celular, se pierden.</p>
+        <p>Descargá una copia seguido (por ejemplo, al cerrar el día) y guardala en un lugar seguro. Con esa misma copia podés pasar los datos de la computadora al celular o al revés.</p>
+      </div>
+      <p id="textoNube" hidden>Los datos se guardan en la nube y se comparten entre todos los dispositivos donde entres con la cuenta. Igual podés descargar una copia de vez en cuando para tener un respaldo propio.</p>
       <div class="row">
         <button class="btn" id="exportar">⬇️ Descargar copia</button>
         <label class="btn secondary" style="text-align:center; margin:0; color:var(--text); font-size:1rem">
@@ -309,6 +319,11 @@
         </label>
       </div>
       <p class="muted" id="ultimaCopia"></p>
+    </div>
+    <div class="card" id="cuentaCard" hidden>
+      <h2>Cuenta en la nube</h2>
+      <p>Conectado como <b id="cuentaEmail"></b></p>
+      <button class="btn secondary" id="cerrarSesion">Cerrar sesión en este dispositivo</button>
     </div>
     <div class="card">
       <h2>Exportar a planilla</h2>
@@ -325,6 +340,17 @@
     </div>
   </section>
 </main>
+
+<div id="login" hidden>
+  <form class="card" id="loginForm">
+    <h2>🏪 Kiosco · Entrar</h2>
+    <p class="muted">Entrá con la cuenta del kiosco. Es la misma en el celular y en la computadora.</p>
+    <div style="margin-bottom:12px"><label for="loginEmail">Email</label><input id="loginEmail" type="email" autocomplete="username" required></div>
+    <div style="margin-bottom:12px"><label for="loginClave">Contraseña</label><input id="loginClave" type="password" autocomplete="current-password" required></div>
+    <p class="error" id="loginError" hidden></p>
+    <button class="btn" id="loginBoton" style="width:100%">Entrar</button>
+  </form>
+</div>
 
 <div class="toast" id="toast"></div>
 
@@ -353,7 +379,8 @@ function completar(d) {
   d.ultimaCopia = d.ultimaCopia || null;
   return d;
 }
-function guardar() { localStorage.setItem(KEY, JSON.stringify(db)); actualizarBadge(); }
+function guardarLocal() { localStorage.setItem(KEY, JSON.stringify(db)); }
+function guardar() { guardarLocal(); actualizarBadge(); programarSync(); }
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const $ = id => document.getElementById(id);
 const fmt = n => { const r = Math.round(n * 100) / 100; return '$' + r.toLocaleString('es-AR', { minimumFractionDigits: Number.isInteger(r) ? 0 : 2, maximumFractionDigits: 2 }); };
@@ -553,7 +580,10 @@ function renderAlertas() {
 
 /* ---------- Resumen ---------- */
 $('fechaResumen').value = hoyISO();
-$('fechaResumen').addEventListener('change', renderResumen);
+$('fechaResumen').addEventListener('change', async () => {
+  const mes = ($('fechaResumen').value || hoyISO()).slice(0, 7);
+  await asegurarMeses(['ventas-' + mes]); renderResumen();
+});
 function renderResumen() {
   const dia = $('fechaResumen').value || hoyISO();
   const ventas = db.ventas.filter(v => fechaLocal(v.fecha) === dia);
@@ -602,9 +632,11 @@ function descargar(nombre, contenido, tipo) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 function renderDatos() {
+  $('textoLocal').hidden = NUBE_ACTIVA; $('textoNube').hidden = !NUBE_ACTIVA; $('cuentaCard').hidden = !NUBE_ACTIVA;
   $('ultimaCopia').textContent = db.ultimaCopia ? 'Última copia descargada: ' + new Date(db.ultimaCopia).toLocaleString('es-AR') : 'Todavía no descargaste ninguna copia.';
 }
-$('exportar').addEventListener('click', () => {
+$('exportar').addEventListener('click', async () => {
+  await asegurarTodo();
   db.ultimaCopia = Date.now(); guardar();
   descargar(`kiosco-copia-${hoyISO()}.json`, JSON.stringify(db, null, 2), 'application/json');
   renderDatos();
@@ -616,8 +648,8 @@ $('importar').addEventListener('change', e => {
     try {
       const d = JSON.parse(r.result);
       if (!Array.isArray(d.productos) || !Array.isArray(d.ventas)) throw new Error();
-      if (!confirm(`La copia tiene ${d.productos.length} productos, ${d.ventas.length} ventas y ${(d.compras || []).length} facturas de compra. Esto REEMPLAZA los datos actuales de este dispositivo. ¿Seguir?`)) return;
-      db = completar(d); guardar(); renderDatos(); toast('Copia cargada');
+      if (!confirm(`La copia tiene ${d.productos.length} productos, ${d.ventas.length} ventas y ${(d.compras || []).length} facturas de compra. Esto REEMPLAZA los datos actuales${NUBE_ACTIVA ? ' (también en la nube)' : ' de este dispositivo'}. ¿Seguir?`)) return;
+      (async () => { await asegurarTodo(); db = completar(d); guardar(); renderDatos(); refrescarVista(); toast('Copia cargada'); })();
     } catch { toast('El archivo no es una copia válida'); }
     e.target.value = '';
   };
@@ -628,18 +660,18 @@ $('csvProductos').addEventListener('click', () => descargar(`productos-${hoyISO(
   ['Nombre', 'Código', 'Categoría', 'Unidad', 'Costo', 'Precio', 'Stock', 'Mínimo'],
   ...db.productos.map(p => [p.nombre, p.codigo, p.categoria, p.unidad, p.costo, p.precio, p.stock, p.minimo])
 ]), 'text/csv'));
-$('csvVentas').addEventListener('click', () => descargar(`ventas-${hoyISO()}.csv`, csv([
+$('csvVentas').addEventListener('click', async () => (await asegurarTodo(), descargar)(`ventas-${hoyISO()}.csv`, csv([
   ['Fecha', 'Hora', 'Producto', 'Cantidad', 'Unidad', 'Subtotal', 'Medio de pago', 'ID venta'],
   ...db.ventas.flatMap(v => v.items.map(i => [fechaLocal(v.fecha), new Date(v.fecha).toLocaleTimeString('es-AR'), i.nombre, i.cantidad, i.unidad, i.subtotal, v.medio, v.id]))
 ]), 'text/csv'));
-$('csvCompras').addEventListener('click', () => descargar(`compras-${hoyISO()}.csv`, csv([
+$('csvCompras').addEventListener('click', async () => (await asegurarTodo(), descargar)(`compras-${hoyISO()}.csv`, csv([
   ['Fecha', 'Proveedor', 'N° factura', 'Producto', 'Descripción en factura', 'Cantidad', 'Unidad', 'Costo unitario', 'Subtotal', 'Total factura'],
   ...db.compras.flatMap(c => c.items.map(i => [c.fecha, c.proveedorNombre, c.numero, i.nombre, i.descFactura, i.cantidad, i.unidad, i.costo, i.subtotal, c.total]))
 ]), 'text/csv'));
 $('borrarTodo').addEventListener('click', () => {
-  if (!confirm('¿Borrar TODOS los productos y ventas de este dispositivo? No se puede deshacer.')) return;
+  if (!confirm(`¿Borrar TODOS los productos y ventas${NUBE_ACTIVA ? ' (también de la nube)' : ' de este dispositivo'}? No se puede deshacer.`)) return;
   if (prompt('Escribí BORRAR para confirmar') !== 'BORRAR') return;
-  db = completar({}); guardar(); toast('Datos borrados');
+  (async () => { await asegurarTodo(); db = completar({}); guardar(); refrescarVista(); toast('Datos borrados'); })();
 });
 
 /* =====================================================================
@@ -1086,8 +1118,286 @@ function anularCompra(id) {
   db.compras = db.compras.filter(x => x.id !== id); guardar(); renderCompras(); toast('Factura anulada');
 }
 
+/* =====================================================================
+   Nube (Supabase)
+   - Los datos se guardan en la tabla kiosco_datos, partidos en pedazos:
+     'catalogo' (productos y proveedores) y uno por mes para ventas y
+     compras ('ventas-2026-12', 'compras-2026-12'). Así cada cambio sube
+     solo lo que cambió y el dispositivo guarda en memoria solo lo reciente.
+   - Cada pedazo tiene un número de versión. Si dos dispositivos cambian lo
+     mismo a la vez, se combinan los cambios (ventas de los dos, y el stock
+     se suma/resta como corresponde) en vez de pisarse.
+   - Sin internet la app sigue funcionando con lo guardado en el dispositivo
+     y sube los cambios cuando vuelve la conexión.
+   ===================================================================== */
+// Datos públicos del proyecto de Supabase (Project URL y publishable key).
+const NUBE_CONFIG = { url: '', key: '' };
+const NUBE = (() => { try { return JSON.parse(localStorage.getItem('kiosco-nube-config')) || NUBE_CONFIG; } catch { return NUBE_CONFIG; } })();
+const NUBE_ACTIVA = !!(NUBE.url && NUBE.key);
+const LIB_SUPABASE = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js';
+const TABLA = 'kiosco_datos', KEY_NUBE = 'kiosco-nube-estado';
+let sb = null, usuario = null;
+let nube = cargarEstadoNube();       // { userId, base: {clave: datos}, versiones: {clave: n}, remotas: {clave: n} }
+let sincronizando = false, otraVez = false, timerSync = null;
+
+function cargarEstadoNube() {
+  try { const e = JSON.parse(localStorage.getItem(KEY_NUBE)); if (e && e.base) return { remotas: {}, ...e }; } catch (e) {}
+  return { userId: null, base: {}, versiones: {}, remotas: {} };
+}
+function guardarEstadoNube() { localStorage.setItem(KEY_NUBE, JSON.stringify(nube)); }
+function estadoNube(tipo, detalle) {
+  const el = $('estadoNube'); if (!el) return;
+  el.hidden = !NUBE_ACTIVA;
+  el.dataset.tipo = tipo;
+  el.textContent = { ok: '☁️ Guardado', sync: '⏳ Guardando…', offline: '⚠️ Sin conexión', error: '⚠️ Error al guardar' }[tipo] || '';
+  el.title = detalle || { ok: 'Todo guardado en la nube', sync: 'Subiendo cambios', offline: 'Los cambios quedan en este dispositivo y se suben cuando vuelva internet', error: 'No se pudo guardar en la nube' }[tipo] || '';
+}
+
+/* ---------- Pedazos ---------- */
+const vacio = k => k === 'catalogo' ? { productos: [], proveedores: [], ultimaCopia: null } : [];
+const mesVenta = v => fechaLocal(v.fecha).slice(0, 7);
+function partir(d) {
+  const t = { catalogo: { productos: d.productos, proveedores: d.proveedores, ultimaCopia: d.ultimaCopia } };
+  d.ventas.forEach(v => (t['ventas-' + mesVenta(v)] = t['ventas-' + mesVenta(v)] || []).push(v));
+  d.compras.forEach(c => (t['compras-' + c.fecha.slice(0, 7)] = t['compras-' + c.fecha.slice(0, 7)] || []).push(c));
+  return t;
+}
+function unir(t) {
+  const c = t.catalogo || vacio('catalogo');
+  const d = completar({ productos: c.productos, proveedores: c.proveedores, ultimaCopia: c.ultimaCopia });
+  Object.keys(t).sort().forEach(k => {
+    if (k.startsWith('ventas-')) d.ventas.push(...t[k]);
+    if (k.startsWith('compras-')) d.compras.push(...t[k]);
+  });
+  d.ventas.sort((a, b) => a.fecha - b.fecha);
+  return d;
+}
+const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const clonar = x => JSON.parse(JSON.stringify(x));
+
+/* ---------- Combinar cambios de dos dispositivos (base común + local + nube) ---------- */
+function combinarObjeto(b, l, r) {
+  const out = {};
+  new Set([...Object.keys(l), ...Object.keys(r)]).forEach(k => {
+    if (igual(l[k], b[k])) out[k] = r[k];
+    else if (igual(r[k], b[k])) out[k] = l[k];
+    else if (k === 'stock' && typeof l[k] === 'number' && typeof r[k] === 'number')
+      out[k] = Math.round((r[k] + l[k] - (b[k] || 0)) * 1000) / 1000;   // los dos movieron stock: suma ambos movimientos
+    else if (Array.isArray(l[k]) && Array.isArray(r[k]) && k === 'alias') out[k] = [...new Set([...r[k], ...l[k]])];
+    else out[k] = l[k];
+  });
+  return out;
+}
+function combinarLista(b = [], l = [], r = []) {
+  const B = new Map(b.map(x => [x.id, x])), L = new Map(l.map(x => [x.id, x])), R = new Map(r.map(x => [x.id, x]));
+  const out = [];
+  for (const x of r) {
+    if (L.has(x.id)) out.push(B.has(x.id) ? combinarObjeto(B.get(x.id), L.get(x.id), x) : x);
+    else if (!B.has(x.id)) out.push(x);                  // nuevo en la nube
+  }                                                      // (si estaba en la base y no en local: se borró acá)
+  for (const x of l) if (!R.has(x.id) && !B.has(x.id)) out.push(x);   // nuevo en este dispositivo
+  return out;
+}
+function combinar(k, b, l, r) {
+  if (k !== 'catalogo') return combinarLista(b, l, r);
+  b = b || vacio(k);
+  return {
+    productos: combinarLista(b.productos, l.productos, r.productos),
+    proveedores: combinarLista(b.proveedores, l.proveedores, r.proveedores),
+    ultimaCopia: Math.max(l.ultimaCopia || 0, r.ultimaCopia || 0) || null,
+  };
+}
+
+/* ---------- Acceso a Supabase ---------- */
+async function listarRemotas() {
+  const { data, error } = await sb.from(TABLA).select('clave,version');
+  if (error) throw error;
+  nube.remotas = Object.fromEntries(data.map(r => [r.clave, r.version]));
+  return nube.remotas;
+}
+// Trae pedazos de la nube y los combina con lo local.
+async function traerYCombinar(claves, baseVacia = false) {
+  if (!claves.length) return;
+  const { data, error } = await sb.from(TABLA).select('clave,datos,version').in('clave', claves);
+  if (error) throw error;
+  const t = partir(db);
+  for (const fila of data) {
+    const k = fila.clave;
+    const base = baseVacia ? vacio(k) : (nube.base[k] ?? vacio(k));
+    const local = t[k] ?? (k in nube.base && !baseVacia ? vacio(k) : null);
+    t[k] = local === null ? fila.datos : combinar(k, base, local, fila.datos);
+    nube.base[k] = clonar(fila.datos); nube.versiones[k] = fila.version; nube.remotas[k] = fila.version;
+  }
+  db = unir(t);
+  guardarLocal(); guardarEstadoNube();
+}
+
+/* ---------- Subir cambios ---------- */
+function programarSync(ms = 800) {
+  if (!NUBE_ACTIVA) return;
+  clearTimeout(timerSync); timerSync = setTimeout(sincronizar, ms);
+  if (sb && usuario) estadoNube('sync');
+}
+function hayCambiosPendientes() {
+  const t = partir(db);
+  return [...new Set([...Object.keys(t), ...Object.keys(nube.base)])].some(k => !igual(t[k] ?? vacio(k), nube.base[k] ?? vacio(k)));
+}
+async function sincronizar() {
+  if (!sb || !usuario) return;
+  if (sincronizando) { otraVez = true; return; }
+  sincronizando = true; estadoNube('sync');
+  try {
+    for (let vuelta = 0; vuelta < 5; vuelta++) {
+      const t = clonar(partir(db));
+      const cambiadas = [...new Set([...Object.keys(t), ...Object.keys(nube.base)])]
+        .filter(k => !igual(t[k] ?? vacio(k), nube.base[k] ?? vacio(k)));
+      if (!cambiadas.length) break;
+      const conflictos = [];
+      for (const k of cambiadas) {
+        const datos = t[k] ?? vacio(k), v = nube.versiones[k];
+        const res = v === undefined
+          ? await sb.from(TABLA).insert({ clave: k, datos, version: 1 }).select('version').maybeSingle()
+          : await sb.from(TABLA).update({ datos, version: v + 1, actualizado: new Date().toISOString() })
+              .eq('user_id', usuario.id).eq('clave', k).eq('version', v).select('version').maybeSingle();
+        if (res.error && res.error.code !== '23505') throw res.error;
+        if (!res.error && res.data) { nube.base[k] = datos; nube.versiones[k] = res.data.version; nube.remotas[k] = res.data.version; }
+        else conflictos.push(k);   // otro dispositivo lo cambió antes: traer, combinar y reintentar
+      }
+      guardarEstadoNube();
+      if (!conflictos.length) break;
+      await traerYCombinar(conflictos);
+      refrescarVista();
+    }
+    estadoNube(hayCambiosPendientes() ? 'error' : 'ok');
+  } catch (e) {
+    console.warn('Sincronización:', e);
+    estadoNube(navigator.onLine === false || String(e.message || e).match(/fetch|network/i) ? 'offline' : 'error', e.message);
+  } finally {
+    sincronizando = false;
+    if (otraVez) { otraVez = false; programarSync(100); }
+  }
+}
+
+/* ---------- Bajar cambios de otros dispositivos ---------- */
+const mesesRecientes = () => { const d = new Date(); const a = hoyISO().slice(0, 7); d.setDate(1); d.setMonth(d.getMonth() - 1); return [a, fechaLocal(d.getTime()).slice(0, 7)]; };
+const esReciente = k => k === 'catalogo' || mesesRecientes().some(m => k.endsWith(m));
+async function actualizarDesdeNube() {
+  if (!sb || !usuario || sincronizando) return;
+  try {
+    const remotas = await listarRemotas();
+    const traer = Object.keys(remotas).filter(k => (k in nube.base ? remotas[k] > (nube.versiones[k] || 0) : esReciente(k)));
+    if (traer.length) { await traerYCombinar(traer); refrescarVista(); }
+    if (hayCambiosPendientes()) await sincronizar(); else estadoNube('ok');
+  } catch (e) { estadoNube('offline', e.message); }
+}
+// Trae meses viejos cuando se necesitan (resumen de otro día, exportar todo).
+async function asegurarMeses(claves) {
+  if (!sb || !usuario) return;
+  try {
+    const faltan = claves.filter(k => k in nube.remotas && !(k in nube.base));
+    if (faltan.length) await traerYCombinar(faltan);
+  } catch (e) { toast('No se pudieron traer datos viejos de la nube'); }
+}
+async function asegurarTodo() { if (sb && usuario) { try { await listarRemotas(); } catch (e) {} await asegurarMeses(Object.keys(nube.remotas)); } }
+// Saca de este dispositivo los meses viejos que ya están guardados en la nube.
+function podarMesesViejos() {
+  const t = partir(db); let cambio = false;
+  Object.keys(t).forEach(k => {
+    if (!esReciente(k) && k in nube.base && igual(t[k], nube.base[k])) { delete t[k]; delete nube.base[k]; delete nube.versiones[k]; cambio = true; }
+  });
+  if (cambio) { db = unir(t); guardarLocal(); guardarEstadoNube(); }
+}
+function refrescarVista() {
+  actualizarBadge();
+  const activa = document.querySelector('nav button.active');
+  if (activa) irA(activa.dataset.tab);
+}
+
+/* ---------- Inicio de sesión ---------- */
+async function iniciarNube() {
+  if (!NUBE_ACTIVA) return;
+  estadoNube('sync');
+  try {
+    if (!window.supabase) await cargarScript(LIB_SUPABASE);
+    sb = window.supabase.createClient(NUBE.url, NUBE.key, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'kiosco-sesion' } });
+    const { data } = await sb.auth.getSession();
+    if (data.session) await alEntrar(data.session.user);
+    else mostrarLogin();
+  } catch (e) {
+    console.warn(e);
+    // Sin internet: si este dispositivo ya había entrado, se sigue trabajando con lo guardado.
+    if (nube.userId) { estadoNube('offline'); window.addEventListener('online', () => location.reload(), { once: true }); }
+    else mostrarLogin('Se necesita internet para entrar la primera vez.');
+  }
+}
+function mostrarLogin(msg) {
+  $('login').hidden = false; $('loginError').textContent = msg || ''; $('loginError').hidden = !msg;
+  setTimeout(() => $('loginEmail').focus(), 50);
+}
+$('loginForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('loginError').hidden = true; $('loginBoton').disabled = true; $('loginBoton').textContent = 'Entrando…';
+  try {
+    if (!sb) await iniciarNube();
+    const { data, error } = await sb.auth.signInWithPassword({ email: $('loginEmail').value.trim(), password: $('loginClave').value });
+    if (error) throw error;
+    $('loginClave').value = '';
+    await alEntrar(data.user);
+  } catch (err) {
+    $('loginError').hidden = false;
+    $('loginError').textContent = /invalid/i.test(err.message) ? 'Email o contraseña incorrectos.' : 'No se pudo entrar: ' + err.message;
+  } finally { $('loginBoton').disabled = false; $('loginBoton').textContent = 'Entrar'; }
+});
+
+async function alEntrar(user) {
+  usuario = user; $('login').hidden = true;
+  $('cuentaEmail').textContent = user.email || '';
+  if (nube.userId && nube.userId !== user.id) {
+    // Otro usuario en este dispositivo: empieza de cero con lo de la nube.
+    db = completar({}); guardarLocal(); nube = { userId: user.id, base: {}, versiones: {}, remotas: {} };
+  }
+  try {
+    if (nube.userId !== user.id) await primeraVez(user);
+    else await actualizarDesdeNube();
+    podarMesesViejos(); refrescarVista();
+  } catch (e) { console.warn(e); estadoNube('offline', e.message); }
+  if (!window._nubeEventos) {
+    window._nubeEventos = true;
+    setInterval(actualizarDesdeNube, 20000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) actualizarDesdeNube(); });
+    window.addEventListener('online', () => actualizarDesdeNube());
+  }
+}
+
+// Primera vez que este dispositivo entra a la cuenta: pasa a la nube lo que ya tenía.
+async function primeraVez(user) {
+  const remotas = await listarRemotas();
+  const hayLocal = db.productos.length || db.ventas.length || db.compras.length;
+  const hayNube = Object.keys(remotas).length > 0;
+  nube.userId = user.id; nube.base = {}; nube.versiones = {};
+  if (hayLocal && hayNube) {
+    const combinarDatos = confirm('Este dispositivo tiene datos que todavía no están en la nube, y la cuenta ya tiene datos de otro dispositivo.\n\nAceptar: COMBINAR los dos (recomendado).\nCancelar: quedarse solo con lo de la nube y descartar lo de este dispositivo.');
+    if (!combinarDatos) db = completar({});
+    await traerYCombinar(Object.keys(remotas).filter(esReciente), combinarDatos);
+  } else if (hayNube) {
+    db = completar({});
+    await traerYCombinar(Object.keys(remotas).filter(esReciente));
+  }
+  guardarEstadoNube();
+  if (hayCambiosPendientes()) { await sincronizar(); if (hayLocal) toast('Tus datos se subieron a la nube ☁️'); }
+  else estadoNube('ok');
+}
+
+$('cerrarSesion').addEventListener('click', async () => {
+  if (hayCambiosPendientes() && !confirm('Hay cambios que todavía no se subieron a la nube y se van a perder. ¿Cerrar sesión igual?')) return;
+  if (!confirm('¿Cerrar sesión en este dispositivo? Los datos quedan guardados en la nube.')) return;
+  try { await sb.auth.signOut(); } catch (e) {}
+  localStorage.removeItem(KEY); localStorage.removeItem(KEY_NUBE);
+  location.reload();
+});
+
 /* ---------- Inicio ---------- */
-unidadLabels(); renderCarrito(); actualizarBadge();
+unidadLabels(); renderCarrito(); actualizarBadge(); renderDatos(); iniciarNube();
 </script>
 </body>
 </html>
