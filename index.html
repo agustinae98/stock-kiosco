@@ -1171,7 +1171,7 @@ const ENTORNOS = {
   produccion: { url: 'https://kvljedlmtsskqxcyzdad.supabase.co', key: 'sb_publishable_rzobj8DoCYmevQuT9Z_E8Q_a9pLYIFa' },
   pruebas:    { url: '', key: '' },   // vacío = guarda solo en el navegador
 };
-const PRODUCCION_HOSTS = ['agustinae98.github.io', 'stock-kiosco.vercel.app'];
+const PRODUCCION_HOSTS = ['agustinae98.github.io', 'stock-kiosco-xi.vercel.app'];
 const ENTORNO = PRODUCCION_HOSTS.includes(location.hostname) ? 'produccion' : 'pruebas';
 const NUBE_CONFIG = ENTORNOS[ENTORNO];
 if (ENTORNO === 'pruebas') {
