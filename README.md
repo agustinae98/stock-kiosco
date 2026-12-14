@@ -10,6 +10,9 @@ App web simple para controlar el stock y las ventas de un kiosco. Es un solo arc
 - **Facturas**: sacás una foto (o elegís el PDF) de la factura del proveedor y el sistema lee proveedor, CUIT, número, fecha, productos, cantidades y montos. Después aparece una pantalla de revisión donde se puede corregir todo, elegir a qué producto corresponde cada renglón (o crear uno nuevo) y poner el precio de venta. Recién al tocar "Validar y cargar stock" se suma el stock, se actualizan costos y precios, y la compra queda registrada para ese proveedor. También se pueden anular compras.
 - **Copias**: descargar y cargar una copia de seguridad (.json) y exportar a CSV para Excel.
 
+## Demo
+Para mostrar la app sin usuario ni contraseña, se abre la dirección con `?demo` al final (por ejemplo `https://stock-kiosco-xi.vercel.app/?demo`). Arranca con productos y ventas de ejemplo, trae una factura de ejemplo en PDF (`factura-ejemplo.pdf`) para descargar y volver a subir en **Facturas**, y guarda todo solo en el navegador de quien la prueba: nunca se conecta a la nube ni toca los datos reales del kiosco. El botón "Volver a los datos de ejemplo" la deja como al principio.
+
 ## Dónde se guardan los datos
 - **Con la nube (Supabase)**: los datos quedan en una base de datos online y se comparten entre el celular y la compu. Se entra con email y contraseña. Si se corta internet, la app sigue funcionando y sube los cambios cuando vuelve la conexión. Si dos dispositivos venden a la vez, se combinan las ventas y el stock en vez de pisarse.
 - **Sin configurar la nube**: los datos quedan solo en el navegador de ese dispositivo (como en la primera versión).

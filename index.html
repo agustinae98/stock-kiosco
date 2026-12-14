@@ -16,6 +16,10 @@
   header h1 { margin: 0; font-size: 1.15rem; }
   header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   #estadoNube { font-size: .8rem; background: rgba(255,255,255,.18); padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+  #demoAviso { background: #ede9fe; border: 1px solid #c4b5fd; color: #3b2a6b; border-radius: var(--radius); padding: 12px 16px; margin-bottom: 16px; }
+  #demoAviso p { margin: 0 0 10px; }
+  #demoAviso .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  #demoAviso .btn { text-decoration: none; display: inline-block; }
   #estadoNube[data-tipo=offline], #estadoNube[data-tipo=error] { background: #fbbf24; color: #1d2430; }
   #login { position: fixed; inset: 0; background: var(--bg); z-index: 100; display: flex; align-items: center; justify-content: center; padding: 16px; }
   #login[hidden] { display: none; }
@@ -97,6 +101,13 @@
 </nav>
 
 <main>
+  <div id="demoAviso" hidden>
+    <p><b>👋 Versión de demostración.</b> Probá la app con datos de ejemplo: vendé, cargá productos o subí una factura en PDF. Todo queda solo en tu navegador; no se conecta con el kiosco real.</p>
+    <div class="row">
+      <a class="btn small" href="factura-ejemplo.pdf" download>⬇️ Descargar factura de ejemplo (PDF)</a>
+      <button class="btn small secondary" id="demoReiniciar">↺ Volver a los datos de ejemplo</button>
+    </div>
+  </div>
   <!-- VENDER -->
   <section id="vender" class="active">
     <div class="card">
@@ -365,7 +376,10 @@
    SUPUESTO: un solo dispositivo a la vez; para pasar datos entre
    celular y compu se usa la copia de seguridad (archivo .json).
    ===================================================================== */
-const KEY = 'kiosco-datos-v1';
+// Modo demostración (dirección con ?demo): datos de ejemplo, solo en el navegador,
+// nunca se conecta a la nube ni toca los datos reales del kiosco.
+const DEMO = new URLSearchParams(location.search).has('demo');
+const KEY = DEMO ? 'kiosco-demo-v1' : 'kiosco-datos-v1';
 let db = cargar();
 let carrito = [];
 let seleccionado = null;
@@ -375,7 +389,51 @@ function cargar() {
     const d = JSON.parse(localStorage.getItem(KEY));
     if (d && Array.isArray(d.productos) && Array.isArray(d.ventas)) return completar(d);
   } catch (e) {}
-  return completar({});
+  return completar(DEMO ? datosDemo() : {});
+}
+// Datos de ejemplo para la demo: productos de kiosco y ventas de los últimos días.
+function datosDemo() {
+  const prov = [
+    { id: 'pv1', nombre: 'Distribuidora Norte S.R.L.', cuit: '30-71234567-8' },
+    { id: 'pv2', nombre: 'Fiambres La Salteña', cuit: '20-28765432-1' },
+  ];
+  const P = (id, nombre, codigo, categoria, unidad, costo, margen, stock, minimo, proveedorId) =>
+    ({ id, nombre, codigo, categoria, unidad, costo, margen, precio: Math.round(costo * (1 + margen / 100)), stock, minimo, proveedorId, alias: [] });
+  const productos = [
+    P('d1', 'Coca-Cola 500 ml', '7790895000997', 'Bebidas', 'u', 950, 50, 24, 12, 'pv1'),
+    P('d2', 'Agua mineral 500 ml', '7798062540017', 'Bebidas', 'u', 520, 60, 6, 12, 'pv1'),
+    P('d3', 'Alfajor de chocolate', '7790580112301', 'Golosinas', 'u', 480, 60, 30, 10, 'pv1'),
+    P('d4', 'Chicles menta x10', '7790580660109', 'Golosinas', 'u', 260, 70, 40, 15, 'pv1'),
+    P('d5', 'Galletitas surtidas 300 g', '7790040613706', 'Almacén', 'u', 1450, 40, 9, 6, 'pv1'),
+    P('d6', 'Papas fritas 150 g', '7790310980071', 'Snacks', 'u', 1600, 45, 4, 6, 'pv1'),
+    P('d7', 'Yerba mate 500 g', '7790387000116', 'Almacén', 'u', 2300, 35, 10, 5, 'pv1'),
+    P('d8', 'Leche entera 1 L', '7790742033802', 'Lácteos', 'u', 1150, 35, 3, 8, 'pv1'),
+    P('d9', 'Jamón cocido', '', 'Fiambres', 'kg', 9800, 45, 2.4, 1, 'pv2'),
+    P('d10', 'Queso de máquina', '', 'Fiambres', 'kg', 8600, 45, 3.1, 1, 'pv2'),
+    P('d11', 'Pan lactal', '7790270336208', 'Almacén', 'u', 1900, 35, 7, 4, 'pv1'),
+    P('d12', 'Encendedor', '7791234000016', 'Varios', 'u', 700, 70, 15, 5, 'pv1'),
+  ];
+  const porId = Object.fromEntries(productos.map(p => [p.id, p]));
+  const item = (id, cantidad) => { const p = porId[id]; return { id, nombre: p.nombre, unidad: p.unidad, cantidad, precio: p.precio, costo: p.costo, subtotal: Math.round(cantidad * p.precio * 100) / 100 }; };
+  const DIA = 86400000, ahora = Date.now();
+  const tickets = [
+    [0, 9, [['d1', 2], ['d3', 1]], 'Efectivo'], [0, 10, [['d9', 0.25], ['d10', 0.2], ['d11', 1]], 'Débito'],
+    [0, 11, [['d7', 1]], 'Transferencia'], [0, 12, [['d6', 1], ['d1', 1]], 'Efectivo'], [0, 13, [['d4', 2], ['d12', 1]], 'Mercado Pago'],
+    [1, 10, [['d8', 2], ['d11', 1]], 'Débito'], [1, 17, [['d3', 3]], 'Efectivo'], [1, 19, [['d1', 3], ['d6', 1]], 'Transferencia'],
+    [2, 9, [['d7', 1], ['d5', 1]], 'Efectivo'], [2, 18, [['d9', 0.3], ['d2', 2]], 'Débito'],
+  ];
+  const ventas = tickets.map(([dias, hora, items, medio], n) => {
+    const f = new Date(ahora - dias * DIA); f.setHours(hora, 15 + n, 0, 0);
+    const its = items.map(([id, c]) => item(id, c));
+    return { id: 'dv' + n, fecha: Math.min(f.getTime(), ahora - (10 - n) * 60000), items: its, total: Math.round(its.reduce((s, i) => s + i.subtotal, 0) * 100) / 100, medio };
+  });
+  const hace = d => { const f = new Date(ahora - d * DIA); return new Date(f.getTime() - f.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+  const compras = [{
+    id: 'dc1', cargada: ahora - 5 * DIA, fecha: hace(5), proveedorId: 'pv1', proveedorNombre: prov[0].nombre, numero: '00003-00012345',
+    items: [['d1', 24], ['d3', 30], ['d7', 10]].map(([id, c]) => ({ productoId: id, nombre: porId[id].nombre, descFactura: porId[id].nombre, cantidad: c, unidad: 'u', costo: porId[id].costo, subtotal: c * porId[id].costo })),
+  }];
+  compras[0].total = compras[0].items.reduce((s, r) => s + r.subtotal, 0);
+  return { productos, ventas, proveedores: prov, compras, ultimaCopia: null };
 }
 // Agrega las listas nuevas (proveedores y compras) a datos de versiones anteriores.
 function completar(d) {
@@ -1170,16 +1228,26 @@ function anularCompra(id) {
 const ENTORNOS = {
   produccion: { url: 'https://kvljedlmtsskqxcyzdad.supabase.co', key: 'sb_publishable_rzobj8DoCYmevQuT9Z_E8Q_a9pLYIFa' },
   pruebas:    { url: '', key: '' },   // vacío = guarda solo en el navegador
+  demo:       { url: '', key: '' },   // la demo nunca usa la nube
 };
 const PRODUCCION_HOSTS = ['agustinae98.github.io', 'stock-kiosco-xi.vercel.app'];
-const ENTORNO = PRODUCCION_HOSTS.includes(location.hostname) ? 'produccion' : 'pruebas';
+const ENTORNO = DEMO ? 'demo' : PRODUCCION_HOSTS.includes(location.hostname) ? 'produccion' : 'pruebas';
 const NUBE_CONFIG = ENTORNOS[ENTORNO];
-if (ENTORNO === 'pruebas') {
+if (DEMO) {
+  document.title = '[DEMO] ' + document.title;
+  document.querySelector('header').style.background = '#6d28d9';
+  document.querySelector('header h1').textContent += ' · DEMO';
+  $('demoAviso').hidden = false;
+  $('demoReiniciar').addEventListener('click', () => {
+    if (!confirm('¿Volver a los datos de ejemplo? Se borra lo que cargaste en la demo.')) return;
+    db = completar(datosDemo()); carrito = []; guardarLocal(); renderCarrito(); refrescarVista(); toast('Demo reiniciada');
+  });
+} else if (ENTORNO === 'pruebas') {
   document.title = '[PRUEBAS] ' + document.title;
   document.querySelector('header').style.background = '#b45309';
   document.querySelector('header h1').textContent += ' · PRUEBAS';
 }
-const NUBE = (() => { try { return JSON.parse(localStorage.getItem('kiosco-nube-config')) || NUBE_CONFIG; } catch { return NUBE_CONFIG; } })();
+const NUBE = DEMO ? NUBE_CONFIG : (() => { try { return JSON.parse(localStorage.getItem('kiosco-nube-config')) || NUBE_CONFIG; } catch { return NUBE_CONFIG; } })();
 const NUBE_ACTIVA = !!(NUBE.url && NUBE.key);
 const LIB_SUPABASE = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js';
 const TABLA = 'kiosco_datos', KEY_NUBE = 'kiosco-nube-estado';
