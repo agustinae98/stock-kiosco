@@ -1163,8 +1163,22 @@ function anularCompra(id) {
    - Sin internet la app sigue funcionando con lo guardado en el dispositivo
      y sube los cambios cuando vuelve la conexión.
    ===================================================================== */
-// Datos públicos del proyecto de Supabase (Project URL y publishable key).
-const NUBE_CONFIG = { url: 'https://kvljedlmtsskqxcyzdad.supabase.co', key: 'sb_publishable_rzobj8DoCYmevQuT9Z_E8Q_a9pLYIFa' };
+// Entornos: PRODUCCIÓN es lo que usa el kiosco; PRUEBAS es para probar cambios sin tocar los datos reales.
+// Cada uno tiene su propio proyecto de Supabase (Project URL y publishable key, que son públicos).
+// Solo las direcciones de PRODUCCION_HOSTS usan los datos reales; cualquier otra (vistas previas de
+// Vercel, la rama dev, abrir el archivo en la compu) usa el entorno de pruebas.
+const ENTORNOS = {
+  produccion: { url: 'https://kvljedlmtsskqxcyzdad.supabase.co', key: 'sb_publishable_rzobj8DoCYmevQuT9Z_E8Q_a9pLYIFa' },
+  pruebas:    { url: '', key: '' },   // vacío = guarda solo en el navegador
+};
+const PRODUCCION_HOSTS = ['agustinae98.github.io', 'stock-kiosco.vercel.app'];
+const ENTORNO = PRODUCCION_HOSTS.includes(location.hostname) ? 'produccion' : 'pruebas';
+const NUBE_CONFIG = ENTORNOS[ENTORNO];
+if (ENTORNO === 'pruebas') {
+  document.title = '[PRUEBAS] ' + document.title;
+  document.querySelector('header').style.background = '#b45309';
+  document.querySelector('header h1').textContent += ' · PRUEBAS';
+}
 const NUBE = (() => { try { return JSON.parse(localStorage.getItem('kiosco-nube-config')) || NUBE_CONFIG; } catch { return NUBE_CONFIG; } })();
 const NUBE_ACTIVA = !!(NUBE.url && NUBE.key);
 const LIB_SUPABASE = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js';

@@ -28,5 +28,11 @@ La primera vez que un dispositivo entra a la cuenta, los datos que ya tenía se 
 - El sistema recuerda cómo escribe cada proveedor el nombre de un producto, así la próxima factura lo relaciona solo.
 - La imagen de la factura no se guarda, solo los datos validados.
 
+## Entornos
+- **Producción**: rama `main`. Es lo que usa el kiosco, con los datos reales en Supabase.
+- **Pruebas (dev)**: rama `dev`. Las vistas previas de Vercel muestran la app con la barra naranja "PRUEBAS" y usan otro proyecto de Supabase (o solo el navegador si no está configurado), así un error nunca toca el stock real.
+
+La app elige el entorno según la dirección: solo las de `PRODUCCION_HOSTS` (en `index.html`) usan los datos reales. Flujo: cambio en `dev` → probar en la vista previa → si anda bien, pasar a `main`.
+
 ## Publicarlo con GitHub Pages
 En el repositorio: Settings → Pages → "Deploy from a branch" → rama `main`, carpeta `/ (root)`. Queda en `https://<usuario>.github.io/<repositorio>/`.
