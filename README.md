@@ -8,6 +8,7 @@ App web simple para controlar el stock y las ventas de un kiosco. Es un solo arc
 - **Stock bajo**: lista de productos por debajo del mínimo, con botón para reponer.
 - **Resumen**: total vendido del día, ganancia estimada (total y por producto), medios de pago, productos más vendidos y opción de anular una venta.
 - **Facturas**: sacás una foto (o elegís el PDF) de la factura del proveedor y el sistema lee proveedor, CUIT, número, fecha, productos, cantidades y montos. Después aparece una pantalla de revisión donde se puede corregir todo, elegir a qué producto corresponde cada renglón (o crear uno nuevo) y poner el precio de venta. Recién al tocar "Validar y cargar stock" se suma el stock, se actualizan costos y precios, y la compra queda registrada para ese proveedor. También se pueden anular compras.
+- **Aumentos de costo**: al revisar una factura, si un producto llega más caro (o más barato) que la última vez, avisa cuánto subió en pesos y en %, y calcula a cuánto venderlo para mantener el mismo % de ganancia (con el precio redondeado a $10 y un botón para usarlo). En Facturas queda el historial de aumentos y un aviso si algún producto quedó vendiéndose por debajo de lo que conviene.
 - **Copias**: descargar y cargar una copia de seguridad (.json) y exportar a CSV para Excel.
 
 ## Demo

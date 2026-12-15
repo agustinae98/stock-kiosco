@@ -79,6 +79,12 @@
   .item-card .grid .wide { grid-column: span 2; }
   .aviso { padding: 10px 12px; border-radius: 8px; background: #fffbeb; border: 1px solid #fcd34d; font-size: .9rem; margin: 8px 0; }
   .aviso.ok { background: #f0fdf4; border-color: #86efac; }
+  .aumento { margin-top: 10px; padding: 10px 12px; border-radius: 8px; font-size: .9rem; background: #fef2f2; border: 1px solid #fca5a5; }
+  .aumento.baja { background: #f0fdf4; border-color: #86efac; }
+  .aumento div { margin-top: 4px; }
+  .aumento .btn { margin-top: 8px; }
+  .sube { color: var(--danger); font-weight: 600; }
+  .bajo { color: var(--ok); font-weight: 600; }
   pre.ocr { white-space: pre-wrap; font-size: .8rem; background: #f9fafb; padding: 8px; border-radius: 8px; max-height: 300px; overflow: auto; }
   .show-sm { display: none; }
   @media (max-width: 600px) {
@@ -297,6 +303,17 @@
           </div>
         </div>
       </div>
+    </div>
+
+    <div class="card" id="cardAumentos">
+      <h2>📈 Aumentos de costo</h2>
+      <p class="muted">Cada vez que cargás una factura, la app compara el costo nuevo de cada producto con el anterior. Acá ves cuánto aumentó y a cuánto te conviene venderlo para no perder ganancia.</p>
+      <div id="avisoAumentos" class="aviso" hidden></div>
+      <table>
+        <thead><tr><th>Producto</th><th class="num">Costo</th><th class="num">Precio de venta</th></tr></thead>
+        <tbody id="tablaAumentos"></tbody>
+      </table>
+      <p id="sinAumentos" class="muted">Todavía no hubo cambios de costo. Cuando cargues una factura con precios distintos a los anteriores, aparecen acá.</p>
     </div>
 
     <div class="card">
@@ -1083,11 +1100,13 @@ function renderItems() {
         <div><label>Ganancia (%)</label><input data-f="margen" type="number" min="0" step="0.1" inputmode="decimal" value="${margenDe(it.costo, it.precio) ?? ''}"></div>
         <div><label>Precio de venta ($)</label><input data-f="precio" type="number" min="0" step="any" inputmode="decimal" value="${it.precio}"></div>
       </div>
+      <div data-info hidden></div>
     </div>`).join('');
   $('valItems').querySelectorAll('.item-card').forEach(card => {
     const it = factura.items[card.dataset.i];
     card.querySelector('[data-f=productoId]').value = it.productoId;
     card.querySelector('[data-f=unidad]').value = it.unidad;
+    pintarInfo(card, it);
   });
   actualizarSuma();
 }
@@ -1108,9 +1127,19 @@ $('valItems').addEventListener('input', e => {
     it.ok = true; renderItems(); return;
   }
   if (!['desc', 'precio', 'margen'].includes(f)) { it.ok = true; card.classList.remove('revisar'); card.querySelector('.item-head span').innerHTML = !it.productoId ? '<span class="tag">Producto nuevo</span>' : ''; }
+  if (f === 'margen') it.precio = parseFloat(card.querySelector('[data-f=precio]').value) || 0;
+  pintarInfo(card, it);
   actualizarSuma();
 });
 $('valItems').addEventListener('click', e => {
+  const usar = e.target.dataset.usar;
+  if (usar !== undefined) {
+    const card = e.target.closest('.item-card'), it = factura.items[card.dataset.i];
+    it.precio = parseFloat(usar);
+    card.querySelector('[data-f=precio]').value = it.precio;
+    card.querySelector('[data-f=margen]').value = margenDe(it.costo, it.precio) ?? '';
+    pintarInfo(card, it); return;
+  }
   const i = e.target.dataset.quitar; if (i === undefined) return;
   factura.items.splice(+i, 1); renderItems();
 });
@@ -1166,6 +1195,7 @@ $('validarFactura').addEventListener('click', () => {
             categoria: '', unidad: it.unidad, costo: 0, precio: 0, stock: 0, minimo: 0, alias: [] };
       db.productos.push(p);
     }
+    const antes = { costo: p.costo || 0, precio: p.precio || 0, margen: p.margen ?? margenDe(p.costo, p.precio), unidad: p.unidad };
     p.stock = Math.round((p.stock + it.cantidad) * 1000) / 1000;
     if (it.costo > 0) p.costo = it.costo;
     if (it.precio > 0) p.precio = it.precio;
@@ -1173,15 +1203,22 @@ $('validarFactura').addEventListener('click', () => {
     p.unidad = it.unidad; p.proveedorId = prov.id;
     p.alias = p.alias || [];
     if (it.desc.trim() && norm(it.desc) !== norm(p.nombre) && !p.alias.some(a => norm(a) === norm(it.desc))) p.alias.push(it.desc.trim());
-    return { productoId: p.id, nombre: p.nombre, descFactura: it.desc.trim(), cantidad: it.cantidad, unidad: it.unidad, costo: it.costo, subtotal: it.subtotal };
+    const r = { productoId: p.id, nombre: p.nombre, descFactura: it.desc.trim(), cantidad: it.cantidad, unidad: it.unidad, costo: it.costo, subtotal: it.subtotal };
+    // Guarda el costo y el precio que tenía antes, para el historial de aumentos.
+    if (antes.costo > 0 && antes.unidad === it.unidad) Object.assign(r, { costoAnterior: antes.costo, precioAnterior: antes.precio, margenAnterior: antes.margen, precioNuevo: p.precio });
+    return r;
   });
+  const subieron = renglones.filter(r => r.costoAnterior > 0 && r.costo > r.costoAnterior * 1.005).length;
   db.compras.push({
     id: uid(), cargada: Date.now(), fecha: $('fFecha').value || hoyISO(), proveedorId: prov.id, proveedorNombre: prov.nombre,
     numero: $('fNumero').value.trim(), items: renglones,
     total: parseFloat($('fTotal').value) || Math.round(renglones.reduce((s, r) => s + r.subtotal, 0) * 100) / 100,
   });
   guardar(); cerrarValidacion(); renderCompras();
-  toast(`Factura cargada: ${renglones.length} productos sumados al stock`);
+  if (subieron) {
+    toast(`Factura cargada. ${subieron === 1 ? 'Aumentó 1 producto' : `Aumentaron ${subieron} productos`}: mirá cuánto cobrar`);
+    $('cardAumentos').scrollIntoView({ behavior: 'smooth' });
+  } else toast(`Factura cargada: ${renglones.length} productos sumados al stock`);
 });
 
 /* ---------- Compras y proveedores ---------- */
@@ -1201,6 +1238,77 @@ function renderCompras() {
   }).sort((a, b) => b.total - a.total);
   $('tablaProveedores').innerHTML = resumen.map(p => `<tr><td>${esc(p.nombre)}</td><td class="hide-sm">${esc(p.cuit || '')}</td><td class="num">${p.n}</td><td class="num">${fmt(p.total)}</td></tr>`).join('');
   $('sinProveedores').hidden = resumen.length > 0;
+  renderAumentos();
+}
+/* ---------- Aumentos de costo ---------- */
+const redondear10 = n => Math.ceil(n / 10) * 10;
+const pctTxt = n => (n > 0 ? '+' : '') + n.toLocaleString('es-AR') + '%';
+const pctEntre = (antes, ahora) => Math.round((ahora / antes - 1) * 1000) / 10;
+// Compara el costo de la factura con el que tenía el producto y calcula a cuánto venderlo para mantener la ganancia.
+function cambioCosto(p, costoNuevo, unidad) {
+  if (!p || !(p.costo > 0) || !(costoNuevo > 0) || unidad !== p.unidad) return null;
+  if (Math.abs(costoNuevo / p.costo - 1) < 0.005) return null;
+  const margen = p.margen ?? margenDe(p.costo, p.precio);
+  const sugerido = margen != null ? precioDesdeMargen(costoNuevo, margen) : null;
+  return { antes: p.costo, ahora: costoNuevo, dif: costoNuevo - p.costo, pct: pctEntre(p.costo, costoNuevo), margen,
+           precioActual: p.precio || 0, sugerido, redondo: sugerido ? redondear10(sugerido) : null };
+}
+function pintarInfo(card, it) {
+  const box = card.querySelector('[data-info]');
+  const p = db.productos.find(x => x.id === it.productoId);
+  const c = cambioCosto(p, it.costo, it.unidad);
+  if (!c) { box.hidden = true; box.innerHTML = ''; return; }
+  const porU = p.unidad === 'kg' ? 'por kg' : 'por unidad', sube = c.dif > 0;
+  let html = `<b>${sube ? '📈 Aumentó' : '📉 Bajó'} ${fmt(Math.abs(c.dif))} ${porU} (${pctTxt(c.pct)})</b>
+    <div>Costo anterior ${fmt(c.antes)} → ahora ${fmt(c.ahora)}.</div>`;
+  if (c.sugerido) {
+    html += `<div>Para mantener tu ganancia del ${c.margen.toLocaleString('es-AR')}% vendelo a <b>${fmt(c.sugerido)}</b>${c.redondo !== c.sugerido ? ` (redondeado: <b>${fmt(c.redondo)}</b>)` : ''}.`;
+    if (c.precioActual > 0) {
+      const dif = c.redondo - c.precioActual;
+      html += ` Hoy lo cobrás ${fmt(c.precioActual)}: ${Math.abs(dif) < 0.01 ? 'no hace falta cambiarlo.' : `${dif > 0 ? 'tenés que aumentarlo' : 'podés bajarlo'} ${fmt(Math.abs(dif))} (${pctTxt(pctEntre(c.precioActual, c.redondo))}).`}`;
+    }
+    html += '</div>';
+  }
+  const m = margenDe(it.costo, it.precio);
+  if (m !== null) html += `<div class="muted">Con el precio que pusiste (${fmt(it.precio)}) ganás ${fmt(it.precio - it.costo)} ${porU} (${m.toLocaleString('es-AR')}%).</div>`;
+  if (c.redondo && Math.abs(it.precio - c.redondo) > 0.01) html += `<button type="button" class="btn small" data-usar="${c.redondo}">Usar ${fmt(c.redondo)} como precio de venta</button>`;
+  box.className = 'aumento' + (sube ? '' : ' baja'); box.innerHTML = html; box.hidden = false;
+}
+// Arma la lista de cambios de costo a partir de las compras (de la más nueva a la más vieja).
+function listaAumentos() {
+  const compras = db.compras.slice().sort((a, b) => (a.fecha + a.cargada).localeCompare(b.fecha + b.cargada));
+  const ultimo = {}, lista = [];
+  compras.forEach(c => c.items.forEach(r => {
+    if (!(r.costo > 0)) return;
+    const k = r.productoId + '|' + r.unidad, antes = r.costoAnterior > 0 ? r.costoAnterior : ultimo[k];
+    if (antes > 0 && Math.abs(r.costo / antes - 1) >= 0.005) lista.push({ c, r, antes, pct: pctEntre(antes, r.costo) });
+    ultimo[k] = r.costo;
+  }));
+  return lista.reverse();
+}
+function renderAumentos() {
+  const lista = listaAumentos(), vistos = new Set();
+  let bajos = 0;
+  $('tablaAumentos').innerHTML = lista.slice(0, 30).map(({ c, r, antes, pct }) => {
+    const p = db.productos.find(x => x.id === r.productoId);
+    const sube = pct > 0, porU = r.unidad === 'kg' ? '/kg' : '';
+    let precio = '';
+    if (p && !vistos.has(r.productoId)) {
+      // Solo para el cambio más reciente de cada producto: compara con lo que cobra hoy.
+      vistos.add(r.productoId);
+      const sugerido = r.margenAnterior != null && p.costo === r.costo ? precioDesdeMargen(r.costo, r.margenAnterior) : null;
+      precio = `${fmt(p.precio)}${porU}`;
+      if (sugerido && p.precio < sugerido - 0.01) { bajos++; precio += `<div class="sube">⚠️ Cobralo ${fmt(redondear10(sugerido))}</div><div class="muted">para seguir ganando ${r.margenAnterior.toLocaleString('es-AR')}%</div>`; }
+      else if (sugerido) precio += `<div class="muted">✔ mantiene tu ganancia</div>`;
+      else precio += `<div class="muted">ganás ${margenDe(p.costo, p.precio) ?? '-'}%</div>`;
+    } else if (r.precioAnterior > 0) precio = `<span class="muted">${fmt(r.precioAnterior)} → ${fmt(r.precioNuevo)}</span>`;
+    return `<tr><td>${esc(r.nombre)}<div class="muted">${c.fecha.split('-').reverse().join('/')} · ${esc(c.proveedorNombre)}</div></td>
+      <td class="num"><span class="${sube ? 'sube' : 'bajo'}">${pctTxt(pct)}</span><div class="muted">${fmt(antes)} → ${fmt(r.costo)}${porU}</div></td>
+      <td class="num">${precio}</td></tr>`;
+  }).join('');
+  $('sinAumentos').hidden = lista.length > 0;
+  $('avisoAumentos').hidden = !bajos;
+  $('avisoAumentos').textContent = bajos ? `⚠️ ${bajos === 1 ? 'Hay 1 producto que estás vendiendo' : `Hay ${bajos} productos que estás vendiendo`} por debajo de lo que te conviene después del aumento. Podés cambiar el precio en Productos.` : '';
 }
 function anularCompra(id) {
   const c = db.compras.find(x => x.id === id);
